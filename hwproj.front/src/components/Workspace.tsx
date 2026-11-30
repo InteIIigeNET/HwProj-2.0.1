@@ -3,11 +3,10 @@ import ApiSingleton from "api/ApiSingleton";
 import {UnratedSolutionPreviews, UserDataDto} from "@/api";
 import "./Styles/Profile.css";
 import {FC, useEffect, useState} from "react";
-import {Link, useParams, useSearchParams} from "react-router-dom";
+import {useParams, useSearchParams} from "react-router-dom";
 import TaskDeadlines from "./Tasks/TaskDeadlines";
 import UnratedSolutionsAndOpenQuestions from "./Solutions/UnratedSolutionsAndOpenQuestions";
 import {
-    Alert,
     Box,
     Chip,
     Divider,
@@ -26,8 +25,7 @@ import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import {UserInitialsAvatar} from "./Common/UserInitialsAvatar";
 import NewCourseEvents from "./Courses/NewCourseEvents";
 import EditProfileModal from "./EditProfileModal";
-import {TestTag} from "./Common/HomeworkTags";
-import Utils from "../services/Utils";
+import ActiveTests from "./Tasks/ActiveTests";
 import {DotLottieReact} from "@lottiefiles/dotlottie-react";
 
 
@@ -174,15 +172,6 @@ const Workspace: FC = () => {
     const {tabValue} = profileState
 
     const nearestTaskDeadlines = taskDeadlines?.filter(x => !x.deadlinePast) || []
-    const testDeadlines = nearestTaskDeadlines
-        .filter(x => x.deadline!.tags!.includes(TestTag))
-        .map(x => x.deadline!)
-        .map(x => ({
-            courseId: x.courseId!,
-            courseTitle: x.courseTitle!,
-            homeworkId: x.homeworkId!,
-            deadlineDate: x.deadlineDate!
-        })) || []
     const pastTaskDeadlines = taskDeadlines?.filter(x => x.deadlinePast) || []
 
     if (profileState.isLoaded) {
@@ -282,20 +271,9 @@ const Workspace: FC = () => {
                             </Stack>
                         </Paper>
                     </Grid>
-                    {isUserProfile && !isMentor && testDeadlines &&
-                        <Grid container item spacing={1} alignContent={"stretch"}>
-                            {[...new Set(testDeadlines.map(x => x.courseId))].map(courseId => {
-                                const test = testDeadlines.find(x => x.courseId === courseId)!
-                                const timeLeft = Math.ceil((new Date(test.deadlineDate).getTime() - new Date().getTime()) / (1000 * 60))
-                                return <Grid item>
-                                    <Alert severity="info"
-                                           action={<Link to={`/courses/${test.courseId}?homeworkId=${test.homeworkId}`}
-                                                         style={{marginTop: 4}}> Перейти к заданиям </Link>}>
-                                        На курсе <b>{test.courseTitle}</b> проходит контрольная работа. До конца работы
-                                        осталось {timeLeft} {Utils.pluralizeHelper(["минута", "минуты", "минут"], timeLeft)}.
-                                    </Alert>
-                                </Grid>;
-                            })}
+                    {isUserProfile && !isMentor &&
+                        <Grid item xs={12} sx={{"&:empty": {display: "none"}}}>
+                            <ActiveTests taskDeadlines={nearestTaskDeadlines}/>
                         </Grid>}
                     {isUserProfile && <Grid item xs={12}>
                         <Tabs
