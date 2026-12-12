@@ -10,17 +10,24 @@ namespace HwProj.APIGateway.API.Services;
 /// <summary>Применяется только к ответам Gateway: внутренние сервисы сохраняют точные баллы.</summary>
 public static class GradeVisibility
 {
-    public static HashSet<long> HiddenTaskIds(CourseDTO course, string? viewerId) =>
+    public static IEnumerable<HomeworkTaskViewModel> HiddenTasks(CourseDTO course, string? viewerId) =>
         course.MentorIds.Contains(viewerId)
-            ? new HashSet<long>()
+            ? Enumerable.Empty<HomeworkTaskViewModel>()
             : course.Homeworks.Where(h => h.Tags.Contains(HomeworkTags.HideRatings))
-                .SelectMany(h => h.Tasks).Select(t => t.Id).ToHashSet();
+                .SelectMany(h => h.Tasks);
+
+    public static HashSet<long> HiddenTaskIds(CourseDTO course, string? viewerId) =>
+        HiddenTasks(course, viewerId).Select(t => t.Id).ToHashSet();
+
+    public static void HideMaxRatings(IEnumerable<HomeworkTaskViewModel> tasks)
+    {
+        foreach (var task in tasks) task.MaxRating = null;
+    }
 
     public static void Apply(SolutionDto solution, ISet<long> hiddenTaskIds)
     {
         if (!hiddenTaskIds.Contains(solution.TaskId)) return;
         solution.Rating = null;
-        solution.IsRatingHidden = true;
         solution.State = HiddenState(solution.State);
         solution.LecturerComment = RemoveCriteriaScores(solution.LecturerComment);
     }
@@ -30,8 +37,8 @@ public static class GradeVisibility
         foreach (var item in deadlines)
         {
             if (!item.Deadline.Tags.Contains(HomeworkTags.HideRatings)) continue;
-            item.IsRatingHidden = true;
             item.Rating = null;
+            item.Deadline.MaxRating = null;
             if (item.SolutionState is { } state) item.SolutionState = HiddenState(state);
         }
     }

@@ -480,7 +480,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         setRateInProgressState(false);
         getActuality();
         setShowOriginalCommentText(false);
-    }, [props.student.userId, props.task.id, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment, props.solution?.state]);
+    }, [props.student.userId, props.task.id, props.task.maxRating, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment, props.solution?.state]);
 
     useEffect(() => {
         if (!hasCriteria || !state.addBonusPoints || !state.clickedForRate || !criteriaModified) return;
@@ -580,7 +580,8 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         props.solution.githubUrl &&
         props.solution.githubUrl.startsWith("https://github.com/")
 
-    const checkAchievement = props.solution && !props.solution.isRatingHidden && props.isLastSolution && props.solution.state !== SolutionState.NUMBER_0
+    const ratingIsHidden = !props.forMentor && (props.task.maxRating == null || props.solution?.rating === null)
+    const checkAchievement = props.solution && !ratingIsHidden && props.isLastSolution && props.solution.state !== SolutionState.NUMBER_0
 
     const getAchievementState = async () => {
         setAchievementState(undefined)
@@ -735,7 +736,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         if (isCtrlPressed) await rateSolution(points, lecturerComment)
     }
 
-    const scoreColor = points < 0
+    const scoreColor = ratingIsHidden ? "#c4cad2" : points < 0
         ? "#d32f2f"
         : StudentStatsUtils.getRatingColor(points, maxRating)
 
@@ -1208,8 +1209,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
 
     const showRatingPanel = props.forMentor || !!solution
     // Цвет рамки панели оценки — он же цвет перемычки к решению, чтобы связка читалась как одно целое
-    const ratingIsHidden = !props.forMentor && !!solution?.isRatingHidden
-    const ratingPanelColor = !ratingIsHidden && (isRated || state.clickedForRate) ? scoreColor : "#c4cad2"
+    const ratingPanelColor = isRated || state.clickedForRate ? scoreColor : "#c4cad2"
 
     const renderRatingPanel = () => {
         const percent = maxRating > 0 ? points * 100 / maxRating : 0

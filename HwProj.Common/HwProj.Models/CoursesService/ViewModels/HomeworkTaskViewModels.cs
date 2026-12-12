@@ -15,7 +15,7 @@ namespace HwProj.Models.CoursesService.ViewModels
 
         public string Description { get; set; }
 
-        public int MaxRating { get; set; }
+        public int? MaxRating { get; set; }
 
         public bool? HasDeadline { get; set; }
 

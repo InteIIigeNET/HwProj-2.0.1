@@ -396,6 +396,7 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
             const {
                 lastSolution,
                 lastRatedSolution,
+                reviewSymbol,
                 color,
                 solutionsDescription
             } = StudentStatsUtils.calculateLastRatedSolutionInfo(solutions!, task.maxRating!)
@@ -403,14 +404,14 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
                 <Tooltip arrow disableInteractive enterDelay={1000}
                          title={<span style={{whiteSpace: 'pre-line'}}>{solutionsDescription}</span>}>
                     <Chip size={"small"}
-                          label={lastSolution.isRatingHidden ? StudentStatsUtils.reviewSymbol(lastSolution) : lastRatedSolution == null ? "?" : lastRatedSolution.rating}
-                          aria-label={lastSolution.isRatingHidden ? solutionsDescription : undefined}
+                          label={reviewSymbol ?? lastRatedSolution?.rating ?? "?"}
+                          aria-label={reviewSymbol ? solutionsDescription : undefined}
                           sx={{
                               backgroundColor: color,
                               height: 22,
                               minWidth: 30,
                               fontWeight: 500,
-                              ...(lastSolution.isRatingHidden && lastSolution.state !== SolutionState.NUMBER_0 && {
+                              ...(reviewSymbol && lastSolution.state !== SolutionState.NUMBER_0 && {
                                   color: "#ffffff",
                                   fontWeight: 700,
                               }),
@@ -419,7 +420,7 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
                 </Tooltip>
             )
         }
-        if (getTaskValidation(task, homework).hasErrors) return <Tooltip arrow title={"Заполнены не все обязательные поля"}>
+        if (isMentor && getTaskValidation(task, homework).hasErrors) return <Tooltip arrow title={"Заполнены не все обязательные поля"}>
             <ErrorIcon fontSize="small" color={"error"}/>
         </Tooltip>
         if (isTaskEditing(task.id!) || task.isModified) return <Tooltip arrow title={"Есть несохранённые изменения"}>

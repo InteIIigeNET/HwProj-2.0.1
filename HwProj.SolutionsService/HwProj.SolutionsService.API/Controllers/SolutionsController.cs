@@ -275,7 +275,7 @@ namespace HwProj.SolutionsService.API.Controllers
                 .Select(task => new StatisticsCourseMeasureSolutionModel
                 {
                     TaskId = task.Id,
-                    Rating = task.MaxRating,
+                    Rating = task.MaxRating.Value,
                     PublicationDate = task.PublicationDate ?? DateTime.MinValue
                 }).ToArray();
 

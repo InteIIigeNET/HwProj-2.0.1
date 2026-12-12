@@ -101,8 +101,10 @@ public class StatisticsController : AggregationController
         if (!course.MentorIds.Contains(UserId) && !course.AcceptedStudents.Any(s => s.StudentId == UserId)) return Forbid();
 
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
-        var hiddenTasks = GradeVisibility.HiddenTaskIds(course, UserId);
-        GradeVisibility.Apply(statistics, hiddenTasks);
+        var hiddenTasks = GradeVisibility.HiddenTasks(course, UserId).ToArray();
+        GradeVisibility.HideMaxRatings(hiddenTasks);
+        var hiddenTaskIds = hiddenTasks.Select(t => t.Id).ToHashSet();
+        GradeVisibility.Apply(statistics, hiddenTaskIds);
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var studentsData = await AuthServiceClient.GetAccountsData(studentIds);
 
@@ -119,7 +121,6 @@ public class StatisticsController : AggregationController
 
         var result = new AdvancedCourseStatisticsViewModel
         {
-            HiddenTaskIds = hiddenTasks.ToArray(),
             Course = new CoursePreview
             {
                 Id = course.Id,
@@ -128,8 +129,8 @@ public class StatisticsController : AggregationController
             },
             StudentStatistics = students.ToArray(),
             Homeworks = course.Homeworks,
-            AverageStudentSolutions = statisticsMeasure.AverageStudentSolutions.Where(s => !hiddenTasks.Contains(s.TaskId)).ToArray(),
-            BestStudentSolutions = statisticsMeasure.BestStudentSolutions.Where(s => !hiddenTasks.Contains(s.TaskId)).ToArray()
+            AverageStudentSolutions = statisticsMeasure.AverageStudentSolutions.Where(s => !hiddenTaskIds.Contains(s.TaskId)).ToArray(),
+            BestStudentSolutions = statisticsMeasure.BestStudentSolutions.Where(s => !hiddenTaskIds.Contains(s.TaskId)).ToArray()
         };
 
         return Ok(result);

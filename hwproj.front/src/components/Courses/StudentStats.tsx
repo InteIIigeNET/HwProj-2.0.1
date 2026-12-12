@@ -254,7 +254,8 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
 
     const notTests = homeworks.filter(h => !h.tags!.includes(TestTag))
 
-    const testGroups = Lodash(homeworks.filter(h => h.tags!.includes(TestTag)))
+    const tests = homeworks.filter(h => h.tags!.includes(TestTag))
+    const testGroups = Lodash(tests)
         .groupBy((h: HomeworkViewModel) => {
             const key = h.tags!.find(t => !DefaultTags.includes(t))
             return key || h.id!.toString();
@@ -268,16 +269,23 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
     const testsWithGroups = testHomeworks.filter(t => t.groupId != undefined)
 
     const getMaxSum = (studentId: string, isTests: boolean = false) => {
+        const assigned = (h: HomeworkViewModel) => h.groupId == undefined ||
+            props.groups.find(g => g.id === h.groupId)?.studentsIds?.includes(studentId)
+        // Учитываем все варианты контрольной, даже если у студента ещё нет попыток.
+        if ((isTests ? tests : notTests).some(h => assigned(h) && h.tasks?.some(t => t.maxRating == null)))
+            return null
+
         const works = isTests ? testHomeworks : notTests;
         return works
-            .filter(h => (isTests || !h.tags!.includes(BonusTag)) &&
-                (h.groupId == undefined || (props.groups.find(g => g.id === h.groupId)?.studentsIds?.includes(studentId))))
+            .filter(h => (isTests || !h.tags!.includes(BonusTag)) && assigned(h))
             .flatMap(homework => homework.tasks)
             .reduce((sum, task) => {
                 return sum + (task!.tags!.includes(BonusTag) ? 0 : (task!.maxRating || 0));
             }, 0)
     }
 
+    const homeworkMaximum = homeworksWithGroups.length === 0 ? getMaxSum("") : null
+    const testMaximum = testsWithGroups.length === 0 ? getMaxSum("", true) : null
     const hasHomeworks = notTests.length > 0
     const hasTests = testHomeworks.length > 0
     const showBestSolutions = isMentor && (hasHomeworks || hasTests)
@@ -438,12 +446,12 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                             {hasHomeworks && <TableCell
                                 align="center"
                                 sx={{...headCellSx, ...subHeadCellSx, borderLeft: groupBorder}}>
-                                {"ДЗ " + (homeworksWithGroups.length === 0 ? `(${getMaxSum("", false)})` : "")}
+                                {homeworkMaximum == null ? "ДЗ" : `ДЗ (${homeworkMaximum})`}
                             </TableCell>}
                             {hasTests && <TableCell
                                 align="center"
                                 sx={{...headCellSx, ...subHeadCellSx, borderLeft: groupBorder}}>
-                                {"КР " + (testsWithGroups.length === 0 ? `(${getMaxSum("", true)})` : "")}
+                                {testMaximum == null ? "КР" : `КР (${testMaximum})`}
                             </TableCell>}
                             {showBestSolutions && <TableCell
                                 align="center"
@@ -474,8 +482,6 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                     </TableHead>
                     <TableBody>
                         {solutions && solutions.map((cm, index) => {
-                            const hasHiddenRatings = cm.homeworks?.some(h => h.tasks?.some(t =>
-                                t.solutions?.some(s => s.isRatingHidden))) ?? false
                             const homeworksSum = notTests
                                 .flatMap(homework =>
                                     solutions
@@ -557,24 +563,24 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                                         </Stack>
                                     </TableCell>
                                     {hasHomeworks && <TableCell align="center" sx={summaryCellSx}>
-                                        {studentHomeworksMaxSum > 0 && <Chip
+                                        {(studentHomeworksMaxSum == null || studentHomeworksMaxSum > 0) && <Chip
                                             size={"small"}
                                             sx={{
                                                 ...sumChipSx,
-                                                backgroundColor: hasHiddenRatings ? "#eeeeee" : StudentStatsUtils.getRatingColor(homeworksSum, studentHomeworksMaxSum),
+                                                backgroundColor: studentHomeworksMaxSum == null ? "#eeeeee" : StudentStatsUtils.getRatingColor(homeworksSum, studentHomeworksMaxSum),
                                             }}
-                                            label={hasHiddenRatings ? "Баллы скрыты" : homeworksWithGroups.length > 0
+                                            label={studentHomeworksMaxSum == null ? "Баллы скрыты" : homeworksWithGroups.length > 0
                                                 ? `${homeworksSum} / ${studentHomeworksMaxSum}`
                                                 : homeworksSum}/>}
                                     </TableCell>}
                                     {hasTests && <TableCell align="center" sx={summaryCellSx}>
-                                        {studentTestsMaxSum > 0 && <Chip
+                                        {(studentTestsMaxSum == null || studentTestsMaxSum > 0) && <Chip
                                             size={"small"}
                                             sx={{
                                                 ...sumChipSx,
-                                                backgroundColor: hasHiddenRatings ? "#eeeeee" : StudentStatsUtils.getRatingColor(testsSum, studentTestsMaxSum),
+                                                backgroundColor: studentTestsMaxSum == null ? "#eeeeee" : StudentStatsUtils.getRatingColor(testsSum, studentTestsMaxSum),
                                             }}
-                                            label={hasHiddenRatings ? "Баллы скрыты" : testsWithGroups.length > 0
+                                            label={studentTestsMaxSum == null ? "Баллы скрыты" : testsWithGroups.length > 0
                                                 ? `${testsSum} / ${studentTestsMaxSum}`
                                                 : testsSum}/>}
                                     </TableCell>}

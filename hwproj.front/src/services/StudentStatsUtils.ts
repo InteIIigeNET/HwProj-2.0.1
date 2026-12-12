@@ -37,9 +37,10 @@ export default class StudentStatsUtils {
         const lastSolution = solutions!.slice(-1)[0]
         const lastRatedSolution = ratedSolutions.slice(-1)[0]
 
-        if (lastSolution?.isRatingHidden && !disabled && !isDeferred) {
+        if (lastSolution && (taskMaxRating == null || lastSolution.rating === null) && !disabled && !isDeferred) {
             return {
                 lastRatedSolution, lastSolution, ratedSolutionsCount,
+                reviewSymbol: StudentStatsUtils.reviewSymbol(lastSolution),
                 solutionsDescription: StudentStatsUtils.reviewLabel(lastSolution.state),
                 color: lastSolution.state === SolutionState.NUMBER_0 ? "#d0fcc7"
                     : lastSolution.state === SolutionState.NUMBER_3 ? "#ff0000" : "#2cba00",

@@ -1,6 +1,9 @@
 ﻿using System.Net;
+using System.Linq;
 using System.Threading.Tasks;
+using HwProj.APIGateway.API.Services;
 using HwProj.CoursesService.Client;
+using HwProj.Models.CoursesService;
 using HwProj.Models.CoursesService.ViewModels;
 using HwProj.Models.Result;
 using HwProj.Models.Roles;
@@ -26,6 +29,12 @@ public class HomeworksController : ControllerBase
     public async Task<IActionResult> GetHomework(long homeworkId)
     {
         var result = await _coursesClient.GetHomework(homeworkId);
+        if (result != null && result.Tasks.Count > 0 && result.Tags.Contains(HomeworkTags.HideRatings))
+        {
+            var mentors = await _coursesClient.GetCourseLecturersIds(result.CourseId);
+            if (mentors?.Contains(User.FindFirst("_id")?.Value) != true)
+                GradeVisibility.HideMaxRatings(result.Tasks);
+        }
         return Ok(result);
     }
 

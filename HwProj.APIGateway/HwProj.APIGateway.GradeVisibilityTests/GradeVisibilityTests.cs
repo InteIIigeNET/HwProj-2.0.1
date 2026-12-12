@@ -42,9 +42,12 @@ public class GradeVisibilityTests
         CourseMates = new[] { new CourseMateViewModel { StudentId = "student", IsAccepted = true } },
         Homeworks = new[] { new HomeworkViewModel
         {
-            Id = 2,
+            Id = 2, CourseId = 1,
             Tags = hide ? new List<string> { HomeworkTags.HideRatings } : new List<string>(),
-            Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel { Id = 3, MaxRating = 10 } }
+            Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel
+            {
+                Id = 3, MaxRating = 10, Tags = hide ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>()
+            } }
         } }
     };
 
@@ -55,6 +58,37 @@ public class GradeVisibilityTests
     public void PolicyDependsOnHomeworkAndCourseMembership(string viewer, bool setting, bool hidden)
     {
         Assert.That(GradeVisibility.HiddenTaskIds(Course(setting), viewer).Contains(3), Is.EqualTo(hidden));
+    }
+
+    [TestCase("student", true, null)]
+    [TestCase("student", false, 10)]
+    [TestCase("mentor", true, 10)]
+    [TestCase("other-course-teacher", true, null)]
+    public async Task CourseHomeworkAndTaskRespectTheSameMaximum(string viewer, bool hide, int? expected)
+    {
+        var courses = new Mock<ICoursesServiceClient>();
+        courses.Setup(c => c.GetCourseView(1)).ReturnsAsync(Course(hide));
+        courses.Setup(c => c.GetHomework(2)).ReturnsAsync(Course(hide).Homeworks[0]);
+        courses.Setup(c => c.GetTask(3, false)).ReturnsAsync(Course(hide).Homeworks[0].Tasks[0]);
+        courses.Setup(c => c.GetCourseLecturersIds(1)).ReturnsAsync(new[] { "mentor" });
+        courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(Course(hide));
+        var auth = new Mock<IAuthServiceClient>();
+        auth.Setup(a => a.GetAccountsData(It.IsAny<string[]>())).ReturnsAsync(new AccountDataDto[] { null });
+        var courseController = new CoursesController(courses.Object, auth.Object, null, null) { ControllerContext = Viewer(viewer) };
+        var homeworkController = new HomeworksController(courses.Object) { ControllerContext = Viewer(viewer) };
+        var taskController = new TasksController(courses.Object) { ControllerContext = Viewer(viewer) };
+
+        var course = (OkObjectResult)await courseController.GetCourseData(1);
+        var homework = (OkObjectResult)await homeworkController.GetHomework(2);
+        var task = (OkObjectResult)await taskController.GetTask(3, false);
+        Assert.That(((CourseViewModel)course.Value).Homeworks[0].Tasks[0].MaxRating, Is.EqualTo(expected));
+        Assert.That(((HomeworkViewModel)homework.Value).Tasks[0].MaxRating, Is.EqualTo(expected));
+        Assert.That(((HomeworkTaskViewModel)task.Value).MaxRating, Is.EqualTo(expected));
+        if (!hide)
+        {
+            courses.Verify(c => c.GetCourseLecturersIds(1), Times.Never);
+            courses.Verify(c => c.GetCourseByTask(3), Times.Never);
+        }
     }
 
     [TestCase(SolutionState.Rated, SolutionState.Rated)]
@@ -73,7 +107,7 @@ public class GradeVisibilityTests
         var json = JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         using var document = JsonDocument.Parse(json);
         Assert.That(document.RootElement.GetProperty("rating").ValueKind, Is.EqualTo(JsonValueKind.Null));
-        Assert.That(response.IsRatingHidden, Is.True);
+        Assert.That(document.RootElement.TryGetProperty("isRatingHidden", out _), Is.False);
         Assert.That(document.RootElement.TryGetProperty("requiresRevision", out _), Is.False);
         Assert.That(response.State, Is.EqualTo(expected));
         Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок."));
@@ -94,6 +128,39 @@ public class GradeVisibilityTests
         GradeVisibility.Apply(rows, new HashSet<long> { 3 });
         Assert.That(hidden.Rating, Is.Null);
         Assert.That(visible.Rating, Is.EqualTo(6));
+    }
+
+    [TestCase("student", true)]
+    [TestCase("mentor", false)]
+    [TestCase("student", false, false)]
+    public async Task StudentSolutionPageHidesMaximumAlongWithScore(string viewer, bool hidden, bool hideRatings = true)
+    {
+        var course = Course(hideRatings);
+        var courses = new Mock<ICoursesServiceClient>();
+        courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(course);
+        var auth = new Mock<IAuthServiceClient>();
+        auth.Setup(a => a.GetAccountsData(It.IsAny<string[]>())).ReturnsAsync(Array.Empty<AccountDataDto>());
+        var solutions = new Mock<ISolutionsServiceClient>();
+        solutions.Setup(s => s.GetCourseStatistics(1, viewer)).ReturnsAsync(new[]
+        {
+            new StudentSolutionsTableDto { StudentId = "student", Homeworks = new List<StudentSolutionsTableHomeworkDto>
+            {
+                new StudentSolutionsTableHomeworkDto { Id = 2, Tasks = new List<StudentSolutionsTableTaskDto>
+                {
+                    new StudentSolutionsTableTaskDto { Id = 3, Solutions = new List<SolutionDto>
+                    {
+                        new SolutionDto { TaskId = 3, Rating = 0, State = SolutionState.Rated }
+                    } }
+                } }
+            } }
+        });
+        var controller = new SolutionsController(solutions.Object, auth.Object, courses.Object)
+            { ControllerContext = Viewer(viewer) };
+        var result = (OkObjectResult)await controller.GetStudentSolution(3, "student");
+        var json = JsonSerializer.SerializeToElement(result.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var task = json.GetProperty("taskSolutions")[0].GetProperty("homeworkSolutions")[0].GetProperty("studentSolutions")[0];
+        Assert.That(task.GetProperty("maxRating").GetRawText(), Is.EqualTo(hidden ? "null" : "10"));
+        Assert.That(task.GetProperty("solutions")[0].GetProperty("rating").GetRawText(), Is.EqualTo(hidden ? "null" : "0"));
     }
 
     [TestCase("student", true)]
@@ -130,7 +197,13 @@ public class GradeVisibilityTests
         var chart = (AdvancedCourseStatisticsViewModel)chartResult.Value;
         Assert.That(chart.AverageStudentSolutions.Length, Is.EqualTo(hidden ? 0 : 1));
         Assert.That(chart.BestStudentSolutions.Length, Is.EqualTo(hidden ? 0 : 1));
-        Assert.That(chart.HiddenTaskIds.Length, Is.EqualTo(hidden ? 1 : 0));
+        var json = JsonSerializer.SerializeToElement(chart, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.That(json.TryGetProperty("hiddenTaskIds", out _), Is.False);
+        var attempt = json.GetProperty("studentStatistics")[0].GetProperty("homeworks")[0]
+            .GetProperty("tasks")[0].GetProperty("solutions")[0];
+        Assert.That(attempt.TryGetProperty("isRatingHidden", out _), Is.False);
+        Assert.That(attempt.GetProperty("rating").GetRawText(), Is.EqualTo(hidden ? "null" : "8"));
+        Assert.That(chart.Homeworks[0].Tasks[0].MaxRating, Is.EqualTo(hidden ? null : (int?)10));
     }
 
     [TestCase("student", true)]
@@ -160,9 +233,9 @@ public class GradeVisibilityTests
         var due = DateTime.UtcNow.AddDays(1);
         courses.Setup(c => c.GetTaskDeadlines()).ReturnsAsync(new[]
         {
-            new TaskDeadlineDto { TaskId = 3, Tags = new[] { HomeworkTags.BonusTask, HomeworkTags.HideRatings }, DeadlineDate = due },
-            new TaskDeadlineDto { TaskId = 4, Tags = Array.Empty<string>(), DeadlineDate = due },
-            new TaskDeadlineDto { TaskId = 5, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 3, MaxRating = 10, Tags = new[] { HomeworkTags.BonusTask, HomeworkTags.HideRatings }, DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 4, MaxRating = 10, Tags = Array.Empty<string>(), DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 5, MaxRating = 10, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due },
             new TaskDeadlineDto { TaskId = 6, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due },
             new TaskDeadlineDto { TaskId = 7, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due }
         });
@@ -180,14 +253,19 @@ public class GradeVisibilityTests
         var response = (OkObjectResult)await controller.GetUserData();
         var deadlines = ((UserDataDto)response.Value).TaskDeadlines;
 
+        var json = JsonSerializer.SerializeToElement(deadlines, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        foreach (var item in json.EnumerateArray())
+        {
+            var maximum = item.GetProperty("deadline").GetProperty("taskId").GetInt64() == 4 ? "10" : "null";
+            Assert.That(item.TryGetProperty("isRatingHidden", out _), Is.False);
+            Assert.That(item.GetProperty("maxRating").GetRawText(), Is.EqualTo(maximum));
+            Assert.That(item.GetProperty("deadline").GetProperty("maxRating").GetRawText(), Is.EqualTo(maximum));
+        }
         Assert.That(deadlines[0].Rating, Is.Null);
         Assert.That(deadlines[0].SolutionState, Is.EqualTo(SolutionState.Rated));
-        Assert.That(deadlines[0].IsRatingHidden, Is.True);
         Assert.That(deadlines[1].Rating, Is.EqualTo(10));
         Assert.That(deadlines[1].SolutionState, Is.EqualTo(SolutionState.Final));
-        Assert.That(deadlines[1].IsRatingHidden, Is.False);
         Assert.That(deadlines[2].SolutionState, Is.Null);
-        Assert.That(deadlines[2].IsRatingHidden, Is.True);
         Assert.That(deadlines[3].SolutionState, Is.EqualTo(SolutionState.Posted));
         Assert.That(deadlines[3].Rating, Is.Null);
         Assert.That(deadlines[4].SolutionState, Is.EqualTo(SolutionState.RequiresRevision));

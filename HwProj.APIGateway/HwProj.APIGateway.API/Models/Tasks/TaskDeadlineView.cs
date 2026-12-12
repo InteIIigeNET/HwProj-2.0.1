@@ -8,7 +8,6 @@ public class TaskDeadlineView
     public TaskDeadlineDto Deadline { get; set; }
     public SolutionState? SolutionState { get; set; }
     public long? Rating { get; set; }
-    public bool IsRatingHidden { get; set; }
-    public long MaxRating { get; set; }
+    public long? MaxRating => Deadline.MaxRating;
     public bool DeadlinePast { get; set; }
 }

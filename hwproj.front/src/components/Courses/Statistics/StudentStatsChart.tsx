@@ -69,7 +69,8 @@ const StudentStatsChart: React.FC = () => {
         const params =
             await ApiSingleton.statisticsApi.statisticsGetChartStatistics(+courseId!);
 
-        const hiddenTaskIds = new Set(params.hiddenTaskIds ?? [])
+        const hiddenTaskIds = new Set(params.homeworks!.flatMap(hw =>
+            hw.tasks?.filter(task => task.maxRating == null).map(task => task.id!) ?? []))
         const homeworks = params.homeworks!.map(hw => ({...hw, tasks: hw.tasks?.filter(t => !hiddenTaskIds.has(t.id!))}))
             .filter(hw => hw.tasks && hw.tasks.length > 0)
         const tasksWithDeadline = [...new Set(homeworks.map(hw => hw.tasks!).flat())]

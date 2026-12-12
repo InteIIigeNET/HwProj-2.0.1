@@ -209,12 +209,6 @@ export interface AddTaskQuestionDto {
 export interface AdvancedCourseStatisticsViewModel {
     /**
      *
-     * @type {Array<number>}
-     * @memberof AdvancedCourseStatisticsViewModel
-     */
-    hiddenTaskIds?: Array<number>;
-    /**
-     *
      * @type {CoursePreview}
      * @memberof AdvancedCourseStatisticsViewModel
      */
@@ -946,12 +940,6 @@ export interface GetSolutionModel {
      * @memberof GetSolutionModel
      */
     rating?: number;
-    /**
-     *
-     * @type {boolean}
-     * @memberof GetSolutionModel
-     */
-    isRatingHidden?: boolean;
     /**
      *
      * @type {string}
@@ -2066,12 +2054,6 @@ export interface SolutionDto {
     rating?: number;
     /**
      *
-     * @type {boolean}
-     * @memberof SolutionDto
-     */
-    isRatingHidden?: boolean;
-    /**
-     *
      * @type {string}
      * @memberof SolutionDto
      */
@@ -2607,12 +2589,6 @@ export interface TaskDeadlineView {
      * @memberof TaskDeadlineView
      */
     rating?: number;
-    /**
-     *
-     * @type {boolean}
-     * @memberof TaskDeadlineView
-     */
-    isRatingHidden?: boolean;
     /**
      *
      * @type {number}

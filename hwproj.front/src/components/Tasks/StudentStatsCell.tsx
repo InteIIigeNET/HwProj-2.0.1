@@ -28,7 +28,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
 
     const cellState = StudentStatsUtils.calculateLastRatedSolutionInfo(solutions!, taskMaxRating, disabled, isDeferred)
 
-    const {ratedSolutionsCount, solutionsDescription} = cellState;
+    const {ratedSolutionsCount, solutionsDescription, reviewSymbol} = cellState;
 
     const tooltipTitle = ratedSolutionsCount === 0
         ? solutionsDescription
@@ -36,16 +36,14 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
         + (props.isBestSolution ? "\n Первое решение с лучшей оценкой" : "")
         + `\n\n${Utils.pluralizeHelper(["Проверена", "Проверены", "Проверено"], ratedSolutionsCount)} ${ratedSolutionsCount} ${Utils.pluralizeHelper(["попытка", "попытки", "попыток"], ratedSolutionsCount)}`;
 
-    const result = cellState.lastSolution?.isRatingHidden
-        ? StudentStatsUtils.reviewSymbol(cellState.lastSolution)
-        : cellState.lastRatedSolution === undefined
+    const result = reviewSymbol ?? (cellState.lastRatedSolution === undefined
         ? ""
         : <Stack direction="row" spacing={0.3} justifyContent={"center"} alignItems={"center"}>
             <Box component={"span"} sx={{fontVariantNumeric: "tabular-nums"}}>
                 {cellState.lastRatedSolution.rating!}
             </Box>
             <Chip color={"default"} size={"small"} label={ratedSolutionsCount}/>
-        </Stack>;
+        </Stack>);
 
     const solutionUrl = forMentor
         ? `/task/${props.taskId}/${props.studentId}`
@@ -87,7 +85,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
                     p: 0,
                     minWidth: 76,
                     backgroundColor: cellState.color,
-                    ...(isClickable && cellState.lastSolution?.isRatingHidden
+                    ...(isClickable && reviewSymbol
                         && cellState.lastSolution.state !== SolutionState.NUMBER_0 && {
                             color: "#ffffff",
                             fontWeight: 700,

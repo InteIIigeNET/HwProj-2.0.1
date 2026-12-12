@@ -14,7 +14,7 @@ public class UserTaskSolutions
 
 public class UserTaskSolutions2
 {
-    public int MaxRating { get; set; }
+    public int? MaxRating { get; set; }
     public string Title { get; set; }
     public string[] Tags { get; set; }
     public string TaskId { get; set; }
