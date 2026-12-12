@@ -243,8 +243,7 @@ namespace HwProj.CoursesService.API.Controllers
                 .Where(t => !string.IsNullOrEmpty(t))
                 .ToArray();
 
-            var defaultTags = new[] { HomeworkTags.Test, HomeworkTags.BonusTask, HomeworkTags.GroupWork };
-            result = result.Concat(defaultTags).Distinct().ToArray();
+            result = result.Concat(HomeworkTags.DefaultTags).Distinct().ToArray();
 
             return Ok(result);
         }

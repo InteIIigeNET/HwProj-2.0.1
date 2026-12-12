@@ -108,7 +108,7 @@ namespace HwProj.NotificationsService.API.Services.Digest
                         var entry = new DigestEntry(item.TaskTitle, links.Task(item.CourseId, item.TaskId))
                         {
                             Badge = item.IsRatingHidden
-                                ? (item.RequiresRevision ? "Требуется отправить исправленное решение" : "Проверено")
+                                ? (item.RequiresRevision ? "Требуется исправить" : "Проверено")
                                 : item.MaxRating > 0 ? $"{item.Rating} / {item.MaxRating}" : $"{item.Rating}",
                             BadgeTone = item.IsRatingHidden
                                 ? (item.RequiresRevision ? DigestTone.Danger : DigestTone.Success)

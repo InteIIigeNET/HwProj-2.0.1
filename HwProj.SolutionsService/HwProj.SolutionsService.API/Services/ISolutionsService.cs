@@ -20,7 +20,7 @@ namespace HwProj.SolutionsService.API.Services
         Task PostEmptySolutionWithRateAsync(long task, Solution solution);
 
         Task RateSolutionAsync(long solutionId, string lecturerId, int newRating, string lecturerComment,
-            bool requiresRevision);
+            SolutionState requestedState);
 
         Task DeleteSolutionAsync(long solutionId);
 

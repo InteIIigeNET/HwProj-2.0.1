@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using HwProj.EventBus.Client.Interfaces;
 using HwProj.NotificationService.Events.SolutionsService;
+using HwProj.Models.CoursesService;
 using HwProj.Models.SolutionsService;
 using HwProj.NotificationsService.API.Models;
 using HwProj.NotificationsService.API.Repositories;
@@ -27,7 +29,8 @@ namespace HwProj.NotificationsService.API.EventHandlers
         public async Task HandleAsync(RateEvent @event)
         {
             var taskUrl = $"{_configuration["Url"]}/courses/{@event.CourseId}/homeworks?taskId={@event.Task.Id}";
-            var hidden = @event.Task.HideRatings;
+            var hidden = @event.Task.Tags?.Contains(HomeworkTags.HideRatings) == true;
+            var requiresRevision = @event.Solution.State == SolutionState.RequiresRevision;
             var commentText = hidden
                 ? SolutionCommentUtils.WithoutCriterionScores(@event.Solution.LecturerComment)
                 : @event.Solution.LecturerComment;
@@ -45,8 +48,7 @@ namespace HwProj.NotificationsService.API.EventHandlers
                     ? $"Преподаватель обновил проверку вашего решения задачи {taskLink}."
                     : $"Преподаватель проверил ваше решение задачи {taskLink}.");
             if (hidden)
-                message.WithDetail("Статус", @event.Solution.RequiresRevision
-                    ? "Требуется отправить исправленное решение" : "Проверено");
+                message.WithDetail("Статус", requiresRevision ? "Требуется исправить" : "Проверено");
             else
                 message.WithDetail("Оценка", NotificationHtml.Bold($"{rating} / {@event.Task.MaxRating}"));
             if (!hidden && isUpdate && @event.PreviousRating != rating)
@@ -67,7 +69,7 @@ namespace HwProj.NotificationsService.API.EventHandlers
                     MaxRating = hidden ? (int?)null : @event.Task.MaxRating,
                     PreviousRating = hidden ? null : @event.PreviousRating,
                     IsRatingHidden = hidden,
-                    RequiresRevision = @event.Solution.RequiresRevision,
+                    RequiresRevision = requiresRevision,
                     Comment = commentText
                 });
 

@@ -7,9 +7,11 @@ using HwProj.APIGateway.API.Controllers;
 using HwProj.APIGateway.API.Services;
 using HwProj.APIGateway.API.Models.Statistics;
 using HwProj.Models.AuthService.DTO;
+using HwProj.Models.CoursesService;
 using HwProj.Models.CoursesService.DTO;
 using HwProj.Models.StatisticsService;
 using HwProj.Models.NotificationsService;
+using HwProj.Models.Roles;
 using HwProj.NotificationsService.Client;
 using HwProj.APIGateway.API.Models;
 using HwProj.AuthService.Client;
@@ -40,7 +42,9 @@ public class GradeVisibilityTests
         CourseMates = new[] { new CourseMateViewModel { StudentId = "student", IsAccepted = true } },
         Homeworks = new[] { new HomeworkViewModel
         {
-            Id = 2, HideRatings = hide, Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel { Id = 3, MaxRating = 10 } }
+            Id = 2,
+            Tags = hide ? new List<string> { HomeworkTags.HideRatings } : new List<string>(),
+            Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel { Id = 3, MaxRating = 10 } }
         } }
     };
 
@@ -53,14 +57,15 @@ public class GradeVisibilityTests
         Assert.That(GradeVisibility.HiddenTaskIds(Course(setting), viewer).Contains(3), Is.EqualTo(hidden));
     }
 
-    [TestCase(SolutionState.Rated, false)]
-    [TestCase(SolutionState.Final, true)]
-    [TestCase(SolutionState.Posted, false)]
-    public void HiddenResponseKeepsReviewInformationWithoutNumericScore(SolutionState state, bool revision)
+    [TestCase(SolutionState.Rated, SolutionState.Rated)]
+    [TestCase(SolutionState.Final, SolutionState.Rated)]
+    [TestCase(SolutionState.Posted, SolutionState.Posted)]
+    [TestCase(SolutionState.RequiresRevision, SolutionState.RequiresRevision)]
+    public void HiddenResponseKeepsReviewInformationWithoutNumericScore(SolutionState state, SolutionState expected)
     {
         var solution = new SolutionDto
         {
-            Id = 4, TaskId = 3, Rating = 7, State = state, RequiresRevision = revision,
+            Id = 4, TaskId = 3, Rating = 7, State = state,
             LecturerComment = "Исправьте обработку ошибок.\n\n| Критерий оценивания | Баллы |\n| --- | --- |\n| Код | 7 / 10 |\n| Доп. оценка | 0 |"
         };
         GradeVisibility.Apply(solution, GradeVisibility.HiddenTaskIds(Course(true), "student"));
@@ -69,8 +74,8 @@ public class GradeVisibilityTests
         using var document = JsonDocument.Parse(json);
         Assert.That(document.RootElement.GetProperty("rating").ValueKind, Is.EqualTo(JsonValueKind.Null));
         Assert.That(response.IsRatingHidden, Is.True);
-        Assert.That(response.RequiresRevision, Is.EqualTo(revision));
-        Assert.That(response.State, Is.EqualTo(state == SolutionState.Final ? SolutionState.Rated : state));
+        Assert.That(document.RootElement.TryGetProperty("requiresRevision", out _), Is.False);
+        Assert.That(response.State, Is.EqualTo(expected));
         Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок."));
     }
 
@@ -148,28 +153,61 @@ public class GradeVisibilityTests
         Assert.That(response.Value == null, Is.EqualTo(hidden));
     }
 
-    [TestCase("student", true)]
-    [TestCase("mentor", false)]
-    public async Task DeadlineResponseDoesNotBypassPrivacy(string viewer, bool hidden)
+    [Test]
+    public async Task StudentDeadlinesUseEachTasksTagsWithoutLoadingCourses()
     {
         var courses = new Mock<ICoursesServiceClient>();
-        courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(Course(true));
-        courses.Setup(c => c.GetTaskDeadlines()).ReturnsAsync(new[] { new TaskDeadlineDto
+        var due = DateTime.UtcNow.AddDays(1);
+        courses.Setup(c => c.GetTaskDeadlines()).ReturnsAsync(new[]
         {
-            TaskId = 3, CourseId = 1, MaxRating = 10, DeadlineDate = DateTime.UtcNow.AddDays(1)
-        } });
-        var auth = new Mock<IAuthServiceClient>();
-        auth.Setup(a => a.GetAccountData(viewer)).ReturnsAsync(new AccountDataDto(viewer, "Test", "User", "user@example.test", "Student", false));
-        var solutions = new Mock<ISolutionsServiceClient>();
-        solutions.Setup(s => s.GetLastTaskSolutions(It.IsAny<long[]>(), viewer)).ReturnsAsync(new[]
-        {
-            new SolutionDto { Id = 4, TaskId = 3, Rating = 7, State = SolutionState.Rated, RequiresRevision = true }
+            new TaskDeadlineDto { TaskId = 3, Tags = new[] { HomeworkTags.BonusTask, HomeworkTags.HideRatings }, DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 4, Tags = Array.Empty<string>(), DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 5, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 6, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due },
+            new TaskDeadlineDto { TaskId = 7, Tags = new[] { HomeworkTags.HideRatings }, DeadlineDate = due }
         });
-        var controller = new AccountController(auth.Object, courses.Object, solutions.Object) { ControllerContext = Viewer(viewer) };
-        var response = (UserDataDto)((OkObjectResult)await controller.GetUserData()).Value;
-        Assert.That(response.TaskDeadlines[0].Rating, Is.EqualTo(hidden ? null : (long?)7));
-        Assert.That(response.TaskDeadlines[0].IsRatingHidden, Is.EqualTo(hidden));
-        Assert.That(response.TaskDeadlines[0].RequiresRevision, Is.True);
+        var solutions = new Mock<ISolutionsServiceClient>();
+        solutions.Setup(s => s.GetLastTaskSolutions(It.IsAny<long[]>(), "student")).ReturnsAsync(new SolutionDto[]
+        {
+            new SolutionDto { TaskId = 3, Rating = 10, State = SolutionState.Final },
+            new SolutionDto { TaskId = 4, Rating = 10, State = SolutionState.Final },
+            null,
+            new SolutionDto { TaskId = 6, Rating = 0, State = SolutionState.Posted },
+            new SolutionDto { TaskId = 7, Rating = 7, State = SolutionState.RequiresRevision }
+        });
+        var controller = new AccountController(Mock.Of<IAuthServiceClient>(), courses.Object, solutions.Object)
+            { ControllerContext = Viewer("student") };
+        var response = (OkObjectResult)await controller.GetUserData();
+        var deadlines = ((UserDataDto)response.Value).TaskDeadlines;
+
+        Assert.That(deadlines[0].Rating, Is.Null);
+        Assert.That(deadlines[0].SolutionState, Is.EqualTo(SolutionState.Rated));
+        Assert.That(deadlines[0].IsRatingHidden, Is.True);
+        Assert.That(deadlines[1].Rating, Is.EqualTo(10));
+        Assert.That(deadlines[1].SolutionState, Is.EqualTo(SolutionState.Final));
+        Assert.That(deadlines[1].IsRatingHidden, Is.False);
+        Assert.That(deadlines[2].SolutionState, Is.Null);
+        Assert.That(deadlines[2].IsRatingHidden, Is.True);
+        Assert.That(deadlines[3].SolutionState, Is.EqualTo(SolutionState.Posted));
+        Assert.That(deadlines[3].Rating, Is.Null);
+        Assert.That(deadlines[4].SolutionState, Is.EqualTo(SolutionState.RequiresRevision));
+        Assert.That(deadlines[4].Rating, Is.Null);
+        courses.Verify(c => c.GetCourseByTask(It.IsAny<long>()), Times.Never);
+    }
+
+    [Test]
+    public async Task LecturerAccountSkipsStudentDeadlines()
+    {
+        var courses = new Mock<ICoursesServiceClient>();
+        courses.Setup(c => c.GetAllUserCourses()).ReturnsAsync(Array.Empty<CourseDTO>());
+        var controller = new AccountController(Mock.Of<IAuthServiceClient>(), courses.Object, Mock.Of<ISolutionsServiceClient>())
+            { ControllerContext = Viewer("mentor") };
+        var identity = (ClaimsIdentity)controller.User.Identity;
+        identity.AddClaim(new Claim(ClaimTypes.Role, Roles.LecturerRole));
+
+        var response = (OkObjectResult)await controller.GetUserData();
+        Assert.That(((UserDataDto)response.Value).TaskDeadlines, Is.Empty);
+        courses.Verify(c => c.GetTaskDeadlines(), Times.Never);
     }
 
     [TestCase("student", true)]

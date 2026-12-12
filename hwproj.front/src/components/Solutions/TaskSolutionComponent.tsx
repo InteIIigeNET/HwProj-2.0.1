@@ -52,6 +52,7 @@ import WarningIcon from '@mui/icons-material/Warning';
 import CloseIcon from '@mui/icons-material/Close';
 import {useSnackbar} from 'notistack';
 import StudentStatsUtils from "../../services/StudentStatsUtils";
+import {hasHiddenRatings} from "@/components/Common/HomeworkTags";
 import {StudentCharacteristics} from "@/components/Students/StudentCharacteristics";
 import KeyboardCommandKeyIcon from '@mui/icons-material/KeyboardCommandKey';
 import MouseOutlinedIcon from '@mui/icons-material/MouseOutlined';
@@ -275,6 +276,8 @@ interface ISolutionState {
 }
 
 const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
+    const hideRatings = hasHiddenRatings(props.task)
+    const revisionRequested = props.solution?.state === SolutionState.NUMBER_3
     const storageKey = {taskId: props.task.id!, studentId: props.student.userId!, solutionId: props.solution?.id}
     const criteriaDraftKey =
         `criteria-draft:${props.task.id}:${props.student.userId}:${props.solution?.id ?? "new"}`;
@@ -388,7 +391,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         return {
             points: storageValue?.points || props.solution?.rating || 0,
             lecturerComment: storageValue?.comment || props.solution?.lecturerComment || "",
-            requiresRevision: storageValue?.requiresRevision ?? props.solution?.requiresRevision ?? false,
+            requiresRevision: storageValue?.requiresRevision ?? revisionRequested,
             clickedForRate,
             addBonusPoints: hasCriteria,
         };
@@ -477,7 +480,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         setRateInProgressState(false);
         getActuality();
         setShowOriginalCommentText(false);
-    }, [props.student.userId, props.task.id, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment, props.solution?.requiresRevision]);
+    }, [props.student.userId, props.task.id, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment, props.solution?.state]);
 
     useEffect(() => {
         if (!hasCriteria || !state.addBonusPoints || !state.clickedForRate || !criteriaModified) return;
@@ -646,6 +649,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
 
         try {
             const finalComment = buildCommentWithCriteria(lecturerComment);
+            const requestedState = hideRatings && state.requiresRevision ? SolutionState.NUMBER_3 : SolutionState.NUMBER_1;
 
             if (props.solution) {
                 await ApiSingleton.solutionsApi.solutionsRateSolution(
@@ -653,7 +657,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                     {
                         rating: points,
                         lecturerComment: finalComment,
-                        requiresRevision: !!props.task.hideRatings && state.requiresRevision,
+                        state: requestedState,
                     }
                 );
             } else {
@@ -666,7 +670,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                         publicationDate: undefined,
                         rating: points,
                         studentId: props.student.userId,
-                        requiresRevision: !!props.task.hideRatings && state.requiresRevision,
+                        state: requestedState,
                     }
                 );
             }
@@ -1208,12 +1212,6 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     const ratingPanelColor = !ratingIsHidden && (isRated || state.clickedForRate) ? scoreColor : "#c4cad2"
 
     const renderRatingPanel = () => {
-        // Студент видит статус сохранённой попытки, а не черновика преподавателя.
-        const studentReviewStatus = !isRated
-            ? {label: "На проверке", color: "warning" as const}
-            : solution?.requiresRevision
-                ? {label: "Требуется отправить исправленное решение", color: "error" as const}
-                : {label: "Проверено", color: "success" as const};
         const percent = maxRating > 0 ? points * 100 / maxRating : 0
         const isEditing = props.forMentor && state.clickedForRate
         const showRateControlInBody = !ratingIsHidden && (props.forMentor || isRated) && (!hasCriteria || !state.clickedForRate) && (!isRated || isEditing)
@@ -1228,7 +1226,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         const showLecturerInfo = !!(lecturerName && isRated)
         const showLecturerComment = (state.clickedForRate && props.forMentor) || (isRated && hasLecturerComment)
         const showRatingBody = !ratingIsHidden || showLecturerInfo || showLecturerComment
-        const hiddenRatingNotice = props.forMentor && task.hideRatings && (
+        const hiddenRatingNotice = props.forMentor && hideRatings && (
             <Stack
                 direction="row"
                 alignItems="center"
@@ -1265,8 +1263,8 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                         <Box sx={{flexGrow: 1}}/>
                         {ratingIsHidden && solution &&
                             <Chip
-                                label={studentReviewStatus.label}
-                                color={studentReviewStatus.color}
+                                label={StudentStatsUtils.reviewLabel(solution.state)}
+                                color={!isRated ? "warning" : revisionRequested ? "error" : "success"}
                                 variant="outlined"
                                 size="small"
                                 sx={{
@@ -1278,7 +1276,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                                         backgroundColor: "#f1fbed",
                                         borderColor: "#b8dfa9",
                                         color: "#4c6b3c",
-                                    } : solution.requiresRevision ? {
+                                    } : revisionRequested ? {
                                         backgroundColor: "#ffebee",
                                         borderColor: "#e57373",
                                         color: "#b71c1c",
@@ -1302,7 +1300,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
 
                         {showCriteriaBlock && renderCriteriaBlock()}
 
-                        {props.forMentor && task.hideRatings &&
+                        {props.forMentor && hideRatings &&
                             <FormControlLabel
                                 sx={{m: 0, alignSelf: "flex-start"}}
                                 control={
@@ -1433,7 +1431,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                                             ...prevState,
                                             points: props.solution?.rating || 0,
                                             lecturerComment: storedCriteria.commentWithoutCriteria,
-                                            requiresRevision: props.solution?.requiresRevision ?? false,
+                                            requiresRevision: revisionRequested,
                                             addBonusPoints: hasCriteria,
                                             clickedForRate: false,
                                         }));

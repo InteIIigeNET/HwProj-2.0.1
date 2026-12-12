@@ -92,7 +92,7 @@ namespace HwProj.SolutionsService.API.Controllers
             if (course != null && lecturerId != null && course.MentorIds.Contains(lecturerId))
             {
                 await _solutionsService.RateSolutionAsync(solutionId, lecturerId, rateSolutionModel.Rating,
-                    rateSolutionModel.LecturerComment, rateSolutionModel.RequiresRevision);
+                    rateSolutionModel.LecturerComment, rateSolutionModel.State);
                 return Ok();
             }
 

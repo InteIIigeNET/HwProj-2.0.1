@@ -5,12 +5,12 @@ import {grey} from "@mui/material/colors";
 
 export default class StudentStatsUtils {
 
-    static reviewLabel = (solution: Pick<SolutionDto, "state" | "requiresRevision">) =>
-        solution.state === SolutionState.NUMBER_0 ? "На проверке"
-            : solution.requiresRevision ? "Требуется отправить исправленное решение" : "Проверено"
+    static reviewLabel = (state: SolutionState | undefined) =>
+        state === SolutionState.NUMBER_0 ? "На проверке"
+            : state === SolutionState.NUMBER_3 ? "Требуется исправить" : "Проверено"
 
-    static reviewSymbol = (solution: Pick<SolutionDto, "state" | "requiresRevision">) =>
-        solution.state === SolutionState.NUMBER_0 ? "?" : solution.requiresRevision ? "↻" : "✓"
+    static reviewSymbol = (solution: Pick<SolutionDto, "state">) =>
+        solution.state === SolutionState.NUMBER_0 ? "?" : solution.state === SolutionState.NUMBER_3 ? "↻" : "✓"
 
     static getRatingColor = (rating: number, maxRating: number) =>
         colorBetween(0xff0000, 0x2cba00, Math.min(rating, maxRating) / maxRating * 100)
@@ -40,9 +40,9 @@ export default class StudentStatsUtils {
         if (lastSolution?.isRatingHidden && !disabled && !isDeferred) {
             return {
                 lastRatedSolution, lastSolution, ratedSolutionsCount,
-                solutionsDescription: StudentStatsUtils.reviewLabel(lastSolution),
+                solutionsDescription: StudentStatsUtils.reviewLabel(lastSolution.state),
                 color: lastSolution.state === SolutionState.NUMBER_0 ? "#d0fcc7"
-                    : lastSolution.requiresRevision ? "#ff0000" : "#2cba00",
+                    : lastSolution.state === SolutionState.NUMBER_3 ? "#ff0000" : "#2cba00",
             }
         }
 

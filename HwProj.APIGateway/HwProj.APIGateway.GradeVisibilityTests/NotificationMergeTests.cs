@@ -3,6 +3,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using HwProj.Models.CoursesService;
 using HwProj.Models.CoursesService.ViewModels;
 using HwProj.Models.CoursesService.DTO;
 using HwProj.Models.AuthService.DTO;
@@ -46,7 +47,8 @@ public class NotificationMergeTests
             Id = 1, MentorIds = new[] { "mentor" },
             Homeworks = new[] { new HomeworkViewModel
             {
-                HideRatings = hide, Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel { Id = 3 } }
+                Tags = hide ? new List<string> { HomeworkTags.HideRatings } : new List<string>(),
+                Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel { Id = 3 } }
             } }
         });
         var auth = new Mock<IAuthServiceClient>();
@@ -82,10 +84,15 @@ public class NotificationMergeTests
             .Callback<Notification>(n => saved = n).ReturnsAsync(1);
         var handler = new RateEventHandler(repository.Object, new ConfigurationBuilder().Build());
         await handler.HandleAsync(new RateEvent(
-            new HomeworkTaskViewModel { Id = 3, Title = "Task", HideRatings = hidden, MaxRating = 10 },
+            new HomeworkTaskViewModel
+            {
+                Id = 3, Title = "Task", MaxRating = 10,
+                Tags = hidden ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>()
+            },
             new SolutionViewModel
             {
-                StudentId = "student", Rating = 7, RequiresRevision = revision,
+                StudentId = "student", Rating = 7,
+                State = revision ? SolutionState.RequiresRevision : SolutionState.Rated,
                 LecturerComment = "Improve naming\n| Критерий оценивания | Баллы |\n| --- | --- |\n| Code | 7 |"
             }, 1, "Course", 5));
 
@@ -102,7 +109,7 @@ public class NotificationMergeTests
         var entry = DigestBuilder.Build(new[] { item }, DateTime.UtcNow, "https://example.test")
             .Sections.Single().Groups.Single().Entries.Single();
         Assert.That(entry.Badge, Is.EqualTo(hidden
-            ? revision ? "Требуется отправить исправленное решение" : "Проверено"
+            ? revision ? "Требуется исправить" : "Проверено"
             : "7 / 10"));
         Assert.That(entry.Criteria.Count, Is.EqualTo(hidden ? 0 : 1));
         if (hidden) Assert.That(entry.Hint, Is.Null);

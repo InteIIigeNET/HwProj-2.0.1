@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using HwProj.AuthService.Client;
 using HwProj.CoursesService.Client;
+using HwProj.Models.CoursesService;
 using HwProj.Models.SolutionsService;
 using HwProj.NotificationsService.API.Models;
 using HwProj.Models.Result;
@@ -170,7 +171,8 @@ namespace HwProj.NotificationsService.API.Services.Digest
             {
                 var course = await _coursesServiceClient.GetCourseByTask(taskItems.Key);
                 var hidden = course == null || (!course.MentorIds.Contains(recipientId) &&
-                    course.Homeworks.Any(h => h.HideRatings && h.Tasks.Any(t => t.Id == taskItems.Key)));
+                    course.Homeworks.Any(h => h.Tags.Contains(HomeworkTags.HideRatings) &&
+                                              h.Tasks.Any(t => t.Id == taskItems.Key)));
                 if (!hidden) continue;
                 foreach (var item in taskItems)
                 {

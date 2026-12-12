@@ -17,7 +17,7 @@ namespace HwProj.Models.SolutionsService
 
         public int? Rating { get; set; }
 
-        public bool RequiresRevision { get; set; }
+        public SolutionState State { get; set; }
         
         public DateTime? RatingDate { get; set; }
     }

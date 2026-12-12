@@ -41,7 +41,7 @@ import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import GroupIcon from "@mui/icons-material/Group";
 import AddIcon from "@mui/icons-material/Add";
 import TaskCriteria from "./TaskCriteria";
-import {BonusTag} from "@/components/Common/HomeworkTags";
+import {BonusTag, hasHiddenRatings} from "@/components/Common/HomeworkTags";
 import Utils from "../../services/Utils";
 import ErrorsHandler from "@/components/Utils/ErrorsHandler";
 import {enqueueSnackbar} from "notistack";
@@ -835,7 +835,7 @@ const CourseTaskExperimental: FC<{
                                 <Chip
                                     size={"small"}
                                     icon={<StarRoundedIcon />}
-                                    label={!isCourseMentor && task.hideRatings ? "Баллы скрыты" : !isCourseMentor && props.isStudentAccepted ? (props.rating ?? 0) + " / " + task.maxRating : task.maxRating}
+                                    label={!isCourseMentor && hasHiddenRatings(task) ? "Баллы скрыты" : !isCourseMentor && props.isStudentAccepted ? (props.rating ?? 0) + " / " + task.maxRating : task.maxRating}
                                     sx={accentChipSx} />
                             </Tooltip>
 

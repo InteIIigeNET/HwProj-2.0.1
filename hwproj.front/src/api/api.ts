@@ -590,12 +590,6 @@ export interface CreateGroupViewModel {
 export interface CreateHomeworkViewModel {
     /**
      *
-     * @type {boolean}
-     * @memberof CreateHomeworkViewModel
-     */
-    hideRatings?: boolean;
-    /**
-     *
      * @type {string}
      * @memberof CreateHomeworkViewModel
      */
@@ -960,12 +954,6 @@ export interface GetSolutionModel {
     isRatingHidden?: boolean;
     /**
      *
-     * @type {boolean}
-     * @memberof GetSolutionModel
-     */
-    requiresRevision?: boolean;
-    /**
-     *
      * @type {string}
      * @memberof GetSolutionModel
      */
@@ -1160,12 +1148,6 @@ export interface HomeworkTaskForEditingViewModel {
 export interface HomeworkTaskViewModel {
     /**
      *
-     * @type {boolean}
-     * @memberof HomeworkTaskViewModel
-     */
-    hideRatings?: boolean;
-    /**
-     *
      * @type {number}
      * @memberof HomeworkTaskViewModel
      */
@@ -1311,12 +1293,6 @@ export interface HomeworkUserTaskSolutions {
  * @interface HomeworkViewModel
  */
 export interface HomeworkViewModel {
-    /**
-     *
-     * @type {boolean}
-     * @memberof HomeworkViewModel
-     */
-    hideRatings?: boolean;
     /**
      *
      * @type {number}
@@ -1835,10 +1811,10 @@ export interface RateSolutionModel {
     lecturerComment?: string;
     /**
      *
-     * @type {boolean}
+     * @type {SolutionState}
      * @memberof RateSolutionModel
      */
-    requiresRevision?: boolean;
+    state?: SolutionState;
 }
 /**
  *
@@ -2096,12 +2072,6 @@ export interface SolutionDto {
     isRatingHidden?: boolean;
     /**
      *
-     * @type {boolean}
-     * @memberof SolutionDto
-     */
-    requiresRevision?: boolean;
-    /**
-     *
      * @type {string}
      * @memberof SolutionDto
      */
@@ -2242,7 +2212,8 @@ export interface SolutionPreviewView {
 export enum SolutionState {
     NUMBER_0 = <any> 0,
     NUMBER_1 = <any> 1,
-    NUMBER_2 = <any> 2
+    NUMBER_2 = <any> 2,
+    NUMBER_3 = <any> 3
 }
 /**
  *
@@ -2294,10 +2265,10 @@ export interface SolutionViewModel {
     rating?: number;
     /**
      *
-     * @type {boolean}
+     * @type {SolutionState}
      * @memberof SolutionViewModel
      */
-    requiresRevision?: boolean;
+    state?: SolutionState;
     /**
      *
      * @type {Date}
@@ -2642,12 +2613,6 @@ export interface TaskDeadlineView {
      * @memberof TaskDeadlineView
      */
     isRatingHidden?: boolean;
-    /**
-     *
-     * @type {boolean}
-     * @memberof TaskDeadlineView
-     */
-    requiresRevision?: boolean;
     /**
      *
      * @type {number}

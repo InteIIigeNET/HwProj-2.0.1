@@ -4,10 +4,12 @@ import {FC} from "react";
 export const TestTag = "Контрольная работа"
 export const BonusTag = "Доп. баллы"
 export const GroupWorkTag = "Командная работа"
-export const DefaultTags = [TestTag, BonusTag, GroupWorkTag]
+export const HideRatingsTag = "Скрывать баллы"
+export const DefaultTags = [TestTag, BonusTag, GroupWorkTag, HideRatingsTag]
 
 export const isTestWork = (tagsOwner: { tags?: string[] }) => tagsOwner.tags?.includes(TestTag) ?? false
 export const isBonusWork = (tagsOwner: { tags?: string[] }) => tagsOwner.tags?.includes(BonusTag) ?? false
+export const hasHiddenRatings = (tagsOwner: { tags?: string[] }) => tagsOwner.tags?.includes(HideRatingsTag) ?? false
 
 export const TestTip: FC = () => <sup style={{color: "#3f51b5"}}> тест</sup>
 export const BonusTip: FC = () => <sup style={{color: "green"}}> бонус</sup>

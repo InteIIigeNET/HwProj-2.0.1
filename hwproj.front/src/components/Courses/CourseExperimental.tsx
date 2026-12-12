@@ -24,7 +24,7 @@ import {FC, useEffect, useMemo, useState} from "react";
 import {Alert, Chip, Paper, Stack, Tooltip} from "@mui/material";
 import CourseTaskSolutions from "../Solutions/CourseTaskSolutions";
 import StudentStatsUtils from "../../services/StudentStatsUtils";
-import {DefaultTags, getTip, TestTag} from "../Common/HomeworkTags";
+import {DefaultTags, getTip, hasHiddenRatings, TestTag} from "../Common/HomeworkTags";
 import FileInfoConverter from "components/Utils/FileInfoConverter";
 import CourseHomeworkExperimental from "components/Homeworks/CourseHomeworkExperimental";
 import CourseTaskExperimental from "../Tasks/CourseTaskExperimental";
@@ -459,7 +459,7 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
 
     // Студенту показываем набранные за задание баллы, преподавателю — количество задач
     const renderHomeworkCounter = (homework: HomeworkViewModel) => {
-        if (!isMentor && homework.hideRatings) return null
+        if (!isMentor && hasHiddenRatings(homework)) return null
         const tasksCount = homework.tasks!.length
         if (isMentor) return tasksCount > 0
             ? <Tooltip arrow title={"Задач в задании"}>

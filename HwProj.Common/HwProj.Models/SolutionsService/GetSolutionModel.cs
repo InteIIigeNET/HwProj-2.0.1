@@ -22,7 +22,6 @@ namespace HwProj.Models.SolutionsService
             IsModified = model.IsModified;
             Rating = model.Rating;
             IsRatingHidden = model.IsRatingHidden;
-            RequiresRevision = model.RequiresRevision;
             StudentId = model.StudentId;
             TaskId = model.TaskId;
             State = model.State;
@@ -42,8 +41,6 @@ namespace HwProj.Models.SolutionsService
 
         public int? Rating { get; set; }
         public bool IsRatingHidden { get; set; }
-
-        public bool RequiresRevision { get; set; }
 
         public string StudentId { get; set; }
 
