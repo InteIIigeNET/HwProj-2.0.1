@@ -6,10 +6,8 @@ import {
     Box,
     Button,
     Chip,
-    Checkbox,
     CircularProgress,
     Divider,
-    FormControlLabel,
     IconButton,
     LinearProgress,
     Paper,
@@ -126,6 +124,18 @@ const softPrimaryActionButtonSx = {
         backgroundColor: "#f4f5f7",
         border: "1px solid #e6e8ec",
     },
+}
+
+const revisionColors = {
+    backgroundColor: "#ffebee",
+    borderColor: "#e57373",
+    color: "#b71c1c",
+}
+
+const revisionActionButtonSx = {
+    ...softPrimaryActionButtonSx,
+    ...revisionColors,
+    "&:hover": {backgroundColor: "#ffdde1", borderColor: revisionColors.borderColor},
 }
 
 const inputSx = {
@@ -270,7 +280,6 @@ interface ISolutionProps {
 interface ISolutionState {
     points: number,
     lecturerComment: string,
-    requiresRevision: boolean,
     clickedForRate: boolean,
     addBonusPoints: boolean
 }
@@ -391,7 +400,6 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         return {
             points: storageValue?.points || props.solution?.rating || 0,
             lecturerComment: storageValue?.comment || props.solution?.lecturerComment || "",
-            requiresRevision: storageValue?.requiresRevision ?? revisionRequested,
             clickedForRate,
             addBonusPoints: hasCriteria,
         };
@@ -444,7 +452,8 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     const [criteriaModified, setCriteriaModified] = useState(false);
     const [showOriginalCommentText, setShowOriginalCommentText] = useState<boolean>(false)
     const [achievement, setAchievementState] = useState<number | undefined>(undefined)
-    const [rateInProgress, setRateInProgressState] = useState<boolean | undefined>(false)
+    const [pendingRatingState, setPendingRatingState] = useState<SolutionState>()
+    const rateInProgress = pendingRatingState !== undefined
     const [solutionActuality, setSolutionActuality] = useState<SolutionActualityDto | undefined>(undefined)
 
     const {enqueueSnackbar} = useSnackbar()
@@ -477,7 +486,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         setExtraScore(draft?.extraScore ?? storedCriteria.extraScore ?? 0);
         setCriteriaModified(false);
         getAchievementState();
-        setRateInProgressState(false);
+        setPendingRatingState(undefined);
         getActuality();
         setShowOriginalCommentText(false);
     }, [props.student.userId, props.task.id, props.task.maxRating, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment, props.solution?.state]);
@@ -545,7 +554,6 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         RatingStorage.set(storageKey, {
             points: state.points,
             comment: state.lecturerComment,
-            requiresRevision: state.requiresRevision,
         });
 
         const draft: CriteriaDraft = {
@@ -560,7 +568,6 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     }, [
         state.points,
         state.lecturerComment,
-        state.requiresRevision,
         criterionRatings,
         extraScore,
         state.clickedForRate,
@@ -645,12 +652,11 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         return `${prefix}${table}`;
     };
 
-    const rateSolution = async (points: number, lecturerComment: string) => {
-        setRateInProgressState(true);
+    const rateSolution = async (points: number, lecturerComment: string, requestedState = SolutionState.NUMBER_1) => {
+        setPendingRatingState(requestedState);
 
         try {
             const finalComment = buildCommentWithCriteria(lecturerComment);
-            const requestedState = hideRatings && state.requiresRevision ? SolutionState.NUMBER_3 : SolutionState.NUMBER_1;
 
             if (props.solution) {
                 await ApiSingleton.solutionsApi.solutionsRateSolution(
@@ -683,7 +689,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
             });
             props.onRateSolutionClick?.();
         } finally {
-            setRateInProgressState(false);
+            setPendingRatingState(undefined);
         }
     };
 
@@ -1211,6 +1217,24 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     // Цвет рамки панели оценки — он же цвет перемычки к решению, чтобы связка читалась как одно целое
     const ratingPanelColor = isRated || state.clickedForRate ? scoreColor : "#c4cad2"
 
+    const renderRatingButton = (label: string, requestedState: SolutionState) => {
+        const loading = pendingRatingState === requestedState
+        return (
+            <LoadingButton
+                variant="contained"
+                disableElevation
+                endIcon={<span style={{width: loading ? 17 : 0}}/>}
+                loading={loading}
+                loadingPosition="end"
+                disabled={isRateButtonDisabled || rateInProgress}
+                sx={requestedState === SolutionState.NUMBER_3 ? revisionActionButtonSx : softPrimaryActionButtonSx}
+                onClick={() => rateSolution(points, lecturerComment, requestedState)}
+            >
+                {label}
+            </LoadingButton>
+        )
+    }
+
     const renderRatingPanel = () => {
         const percent = maxRating > 0 ? points * 100 / maxRating : 0
         const isEditing = props.forMentor && state.clickedForRate
@@ -1276,11 +1300,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                                         backgroundColor: "#f1fbed",
                                         borderColor: "#b8dfa9",
                                         color: "#4c6b3c",
-                                    } : revisionRequested ? {
-                                        backgroundColor: "#ffebee",
-                                        borderColor: "#e57373",
-                                        color: "#b71c1c",
-                                    } : {
+                                    } : revisionRequested ? revisionColors : {
                                         backgroundColor: "#cce9bf",
                                         borderColor: "#69ad4b",
                                         color: "#245c10",
@@ -1299,23 +1319,6 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                         {showRateControlInBody && renderRateInput(false)}
 
                         {showCriteriaBlock && renderCriteriaBlock()}
-
-                        {props.forMentor && hideRatings &&
-                            <FormControlLabel
-                                sx={{m: 0, alignSelf: "flex-start"}}
-                                control={
-                                    <Checkbox
-                                        checked={state.requiresRevision}
-                                        disabled={rateInProgress || (isRated && !state.clickedForRate)}
-                                        onChange={(_, checked) => setState(prev => ({
-                                            ...prev,
-                                            requiresRevision: checked,
-                                            clickedForRate: true,
-                                        }))}
-                                    />
-                                }
-                                label="Запросить исправленное решение"
-                            />}
 
                         {showQuickRateHint &&
                             <Typography sx={hintSx}>
@@ -1403,23 +1406,11 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                             flexWrap={"wrap"}
                             sx={{...actionsBarSx, rowGap: 1}}
                         >
-                            <LoadingButton
-                                variant="contained"
-                                color="primary"
-                                disableElevation
-                                endIcon={<span style={{width: rateInProgress ? 17 : 0}}/>}
-                                loading={rateInProgress}
-                                loadingPosition="end"
-                                disabled={isRateButtonDisabled || rateInProgress}
-                                sx={softPrimaryActionButtonSx}
-                                onClick={() => {
-                                    rateSolution(points, lecturerComment);
-                                }}
-                            >
-                                {isRated
-                                    ? "Изменить оценку"
-                                    : solution ? "Оценить решение" : "Выставить оценку"}
-                            </LoadingButton>
+                            {renderRatingButton(
+                                isRated ? "Изменить оценку" : solution ? "Оценить решение" : "Выставить оценку",
+                                SolutionState.NUMBER_1
+                            )}
+                            {hideRatings && renderRatingButton("Запросить исправление", SolutionState.NUMBER_3)}
 
                             {!rateInProgress && (
                                 <Button
@@ -1431,7 +1422,6 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                                             ...prevState,
                                             points: props.solution?.rating || 0,
                                             lecturerComment: storedCriteria.commentWithoutCriteria,
-                                            requiresRevision: revisionRequested,
                                             addBonusPoints: hasCriteria,
                                             clickedForRate: false,
                                         }));
