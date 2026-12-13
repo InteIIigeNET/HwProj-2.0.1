@@ -51,7 +51,8 @@ public class SolutionsController : AggregationController
             g.Id == groupId && g.StudentsIds.Contains(UserId));
         if (!mentor && (!course.AcceptedStudents.Any(s => s.StudentId == UserId) ||
                         (result.StudentId != UserId && !groupMember))) return Forbid();
-        GradeVisibility.Apply(result, GradeVisibility.HiddenTaskIds(course, UserId));
+        if (GradeVisibility.IsHidden(course, UserId, result.TaskId))
+            GradeVisibility.HideRating(result);
         return Ok(result);
     }
 
@@ -68,8 +69,7 @@ public class SolutionsController : AggregationController
         if (!course.MentorIds.Contains(UserId) && studentId != UserId) return Forbid();
 
         var statistics = await _solutionsClient.GetCourseStatistics(course.Id, UserId);
-        var hiddenTasks = GradeVisibility.HiddenTaskIds(course, UserId);
-        GradeVisibility.Apply(statistics, hiddenTasks);
+        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(statistics, GradeVisibility.HiddenTasks(course, UserId));
         var studentSolutions = statistics.Single(s => s.StudentId == studentId).Homeworks
             .ToDictionary(x => x.Id);
 
@@ -127,7 +127,7 @@ public class SolutionsController : AggregationController
                                     var task = tasks[t.Id];
                                     return new UserTaskSolutions2
                                     {
-                                        MaxRating = hiddenTasks.Contains(task.Id) ? null : task.MaxRating,
+                                        MaxRating = hiddenTaskIds.Contains(task.Id) ? null : task.MaxRating,
                                         Title = task.Title,
                                         Tags = task.Tags,
                                         TaskId = task.Id.ToString(),
@@ -528,7 +528,7 @@ public class SolutionsController : AggregationController
             course.AcceptedStudents.FirstOrDefault(t => t.StudentId == UserId) == null)
             return BadRequest($"Студента или преподавателя с id {UserId} не существует");
 
-        if (GradeVisibility.HiddenTaskIds(course, UserId).Contains(taskId)) return Ok(null);
+        if (GradeVisibility.IsHidden(course, UserId, taskId)) return Ok(null);
 
         var solutions = await _solutionsClient.GetTaskSolutionStatistics(course.Id, taskId);
         var lastRatedSolutions = solutions

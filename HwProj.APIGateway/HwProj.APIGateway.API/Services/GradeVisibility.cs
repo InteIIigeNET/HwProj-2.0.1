@@ -16,20 +16,19 @@ public static class GradeVisibility
             : course.Homeworks.Where(h => h.Tags.Contains(HomeworkTags.HideRatings))
                 .SelectMany(h => h.Tasks);
 
-    public static HashSet<long> HiddenTaskIds(CourseDTO course, string? viewerId) =>
-        HiddenTasks(course, viewerId).Select(t => t.Id).ToHashSet();
+    public static bool IsHidden(CourseDTO course, string? viewerId, long taskId) =>
+        HiddenTasks(course, viewerId).Any(t => t.Id == taskId);
 
     public static void HideMaxRatings(IEnumerable<HomeworkTaskViewModel> tasks)
     {
         foreach (var task in tasks) task.MaxRating = null;
     }
 
-    public static void Apply(SolutionDto solution, ISet<long> hiddenTaskIds)
+    public static void HideRating(SolutionDto solution)
     {
-        if (!hiddenTaskIds.Contains(solution.TaskId)) return;
         solution.Rating = null;
         solution.State = HiddenState(solution.State);
-        solution.LecturerComment = RemoveCriteriaScores(solution.LecturerComment);
+        solution.LecturerComment = SolutionCommentUtils.WithoutCriterionScores(solution.LecturerComment);
     }
 
     public static void Apply(IEnumerable<TaskDeadlineView> deadlines)
@@ -47,18 +46,19 @@ public static class GradeVisibility
     private static SolutionState HiddenState(SolutionState state) =>
         state == SolutionState.Final ? SolutionState.Rated : state;
 
-    public static void Apply(IEnumerable<StudentSolutionsTableDto> statistics, ISet<long> hiddenTaskIds)
+    /// <summary>Скрывает все попытки и возвращает ID задач для фильтрации максимумов и данных графиков.</summary>
+    public static IReadOnlySet<long> ApplyToStatistics(IEnumerable<StudentSolutionsTableDto> statistics,
+        IEnumerable<HomeworkTaskViewModel> hiddenTasks)
     {
-        foreach (var student in statistics)
-        foreach (var homework in student.Homeworks)
-        foreach (var task in homework.Tasks)
-        foreach (var solution in task.Solutions)
-            Apply(solution, hiddenTaskIds);
-    }
+        var hiddenTaskIds = hiddenTasks.Select(t => t.Id).ToHashSet();
+        if (hiddenTaskIds.Count == 0) return hiddenTaskIds;
 
-    public static string RemoveCriteriaScores(string comment)
-    {
-        if (string.IsNullOrEmpty(comment)) return comment;
-        return SolutionCommentUtils.WithoutCriterionScores(comment);
+        var tasks = statistics.SelectMany(s => s.Homeworks).SelectMany(h => h.Tasks);
+        foreach (var task in tasks)
+        {
+            if (!hiddenTaskIds.Contains(task.Id)) continue;
+            foreach (var solution in task.Solutions) HideRating(solution);
+        }
+        return hiddenTaskIds;
     }
 }

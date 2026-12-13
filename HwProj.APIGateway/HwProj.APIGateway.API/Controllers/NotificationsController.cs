@@ -45,24 +45,36 @@ public class NotificationsController : AggregationController
         foreach (var notification in result.SelectMany(c => c.SeenNotifications.Concat(c.NotSeenNotifications)))
         {
             var body = notification.Body ?? "";
-            // Старые уведомления могли сохранить оценку до включения скрытия.
-            if (!body.Contains("оценена на") &&
-                !(notification.Sender == "SolutionService" &&
-                  (body.Contains("Решение проверено") || body.Contains("Оценка обновлена")))) continue;
+            if (notification.Sender != "SolutionService") continue;
+            var legacy = body.StartsWith("Задача ", StringComparison.Ordinal) && body.Contains("оценена на");
+            if (!legacy && !body.StartsWith("<b>Решение проверено</b>", StringComparison.Ordinal) &&
+                !body.StartsWith("<b>Оценка обновлена</b>", StringComparison.Ordinal)) continue;
+
+            var endOfLink = body.IndexOf("</a>", StringComparison.Ordinal);
             var match = Regex.Match(body, @"taskId=(\d+)");
-            if (!match.Success || !long.TryParse(match.Groups[1].Value, out var taskId)) continue;
+            if (endOfLink < 0 || match.Index >= endOfLink || !long.TryParse(match.Groups[1].Value, out var taskId))
+            {
+                notification.Body = "Решение проверено. Результат доступен на странице решения.";
+                continue;
+            }
+
+            // Обработчик уже заменил оценку статусом. Сохраняем его вместе с комментарием.
+            var details = body[(endOfLink + 4)..];
+            if (!legacy && Regex.IsMatch(details, @"^\.?<br/><span[^>]*>Статус: ")) continue;
+
+            // Баллы могли быть открыты в момент проверки и скрыты позднее.
             if (!hiddenTasks.TryGetValue(taskId, out var hidden))
             {
                 var course = await _coursesClient.GetCourseByTask(taskId);
-                hidden = course == null || GradeVisibility.HiddenTaskIds(course, UserId).Contains(taskId);
+                hidden = course == null || GradeVisibility.IsHidden(course, UserId, taskId) ||
+                         !course.Homeworks.Any(h => h.Tasks.Any(t => t.Id == taskId));
                 hiddenTasks[taskId] = hidden;
             }
             if (hidden)
             {
-                var endOfLink = body.IndexOf("</a>", StringComparison.Ordinal);
-                notification.Body = endOfLink >= 0
-                    ? body.Substring(0, endOfLink + 4) + " проверена. Результат доступен на странице решения."
-                    : "Решение проверено. Результат доступен на странице решения.";
+                var quote = legacy ? -1 : details.IndexOf("<div ", StringComparison.Ordinal);
+                notification.Body = body[..(endOfLink + 4)] + (legacy ? " проверена." : ".") +
+                                    "<br/>Статус: Проверено" + (quote < 0 ? "" : details[quote..]);
             }
         }
         return Ok(result);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -57,7 +58,7 @@ public class GradeVisibilityTests
     [TestCase("other-course-teacher", true, true)]
     public void PolicyDependsOnHomeworkAndCourseMembership(string viewer, bool setting, bool hidden)
     {
-        Assert.That(GradeVisibility.HiddenTaskIds(Course(setting), viewer).Contains(3), Is.EqualTo(hidden));
+        Assert.That(GradeVisibility.IsHidden(Course(setting), viewer, 3), Is.EqualTo(hidden));
     }
 
     [TestCase("student", true, null)]
@@ -102,7 +103,7 @@ public class GradeVisibilityTests
             Id = 4, TaskId = 3, Rating = 7, State = state,
             LecturerComment = "Исправьте обработку ошибок.\n\n| Критерий оценивания | Баллы |\n| --- | --- |\n| Код | 7 / 10 |\n| Доп. оценка | 0 |"
         };
-        GradeVisibility.Apply(solution, GradeVisibility.HiddenTaskIds(Course(true), "student"));
+        GradeVisibility.HideRating(solution);
         var response = new GetSolutionModel(solution, null, null);
         var json = JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         using var document = JsonDocument.Parse(json);
@@ -113,21 +114,36 @@ public class GradeVisibilityTests
         Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок."));
     }
 
+    private static StudentSolutionsTableDto[] Statistics(params StudentSolutionsTableTaskDto[] tasks) =>
+        new[]
+        {
+            new StudentSolutionsTableDto
+            {
+                StudentId = "student",
+                Homeworks = new List<StudentSolutionsTableHomeworkDto>
+                {
+                    new StudentSolutionsTableHomeworkDto { Id = 2, Tasks = tasks.ToList() }
+                }
+            }
+        };
+
     [Test]
     public void NestedStatisticsRedactsAllAttemptsOfHiddenTaskOnly()
     {
-        var hidden = new SolutionDto { TaskId = 3, Rating = 8 };
-        var visible = new SolutionDto { TaskId = 9, Rating = 6 };
-        var rows = new[] { new StudentSolutionsTableDto { Homeworks = new List<StudentSolutionsTableHomeworkDto>
-        {
-            new StudentSolutionsTableHomeworkDto { Tasks = new List<StudentSolutionsTableTaskDto>
-            {
-                new StudentSolutionsTableTaskDto { Solutions = new List<SolutionDto> { hidden, visible } }
-            } }
-        } } };
-        GradeVisibility.Apply(rows, new HashSet<long> { 3 });
-        Assert.That(hidden.Rating, Is.Null);
+        var first = new SolutionDto { TaskId = 3, Rating = 8, State = SolutionState.RequiresRevision };
+        var retry = new SolutionDto { TaskId = 3, Rating = 10, State = SolutionState.Final };
+        var visible = new SolutionDto { TaskId = 9, Rating = 6, State = SolutionState.Final };
+        var rows = Statistics(
+            new StudentSolutionsTableTaskDto { Id = 3, Solutions = { first, retry } },
+            new StudentSolutionsTableTaskDto { Id = 9, Solutions = { visible } });
+        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(rows, GradeVisibility.HiddenTasks(Course(true), "student"));
+        Assert.That(hiddenTaskIds, Is.EquivalentTo(new[] { 3L }));
+        Assert.That(first.Rating, Is.Null);
+        Assert.That(first.State, Is.EqualTo(SolutionState.RequiresRevision));
+        Assert.That(retry.Rating, Is.Null);
+        Assert.That(retry.State, Is.EqualTo(SolutionState.Rated));
         Assert.That(visible.Rating, Is.EqualTo(6));
+        Assert.That(visible.State, Is.EqualTo(SolutionState.Final));
     }
 
     [TestCase("student", true)]
@@ -141,19 +157,11 @@ public class GradeVisibilityTests
         var auth = new Mock<IAuthServiceClient>();
         auth.Setup(a => a.GetAccountsData(It.IsAny<string[]>())).ReturnsAsync(Array.Empty<AccountDataDto>());
         var solutions = new Mock<ISolutionsServiceClient>();
-        solutions.Setup(s => s.GetCourseStatistics(1, viewer)).ReturnsAsync(new[]
-        {
-            new StudentSolutionsTableDto { StudentId = "student", Homeworks = new List<StudentSolutionsTableHomeworkDto>
+        solutions.Setup(s => s.GetCourseStatistics(1, viewer)).ReturnsAsync(() => Statistics(
+            new StudentSolutionsTableTaskDto
             {
-                new StudentSolutionsTableHomeworkDto { Id = 2, Tasks = new List<StudentSolutionsTableTaskDto>
-                {
-                    new StudentSolutionsTableTaskDto { Id = 3, Solutions = new List<SolutionDto>
-                    {
-                        new SolutionDto { TaskId = 3, Rating = 0, State = SolutionState.Rated }
-                    } }
-                } }
-            } }
-        });
+                Id = 3, Solutions = { new SolutionDto { TaskId = 3, Rating = 0, State = SolutionState.Rated } }
+            }));
         var controller = new SolutionsController(solutions.Object, auth.Object, courses.Object)
             { ControllerContext = Viewer(viewer) };
         var result = (OkObjectResult)await controller.GetStudentSolution(3, "student");
@@ -173,26 +181,21 @@ public class GradeVisibilityTests
         courses.Setup(c => c.GetMentorsToAssignedStudents(1)).ReturnsAsync(Array.Empty<MentorToAssignedStudentsDTO>());
         var auth = new Mock<IAuthServiceClient>();
         auth.Setup(a => a.GetAccountsData(It.IsAny<string[]>())).ReturnsAsync(new[] { new AccountDataDto("student", "Test", "Student", "student@example.test", "Student", false) });
-        var rows = new[] { new StudentSolutionsTableDto { StudentId = "student",
-            Homeworks = new List<StudentSolutionsTableHomeworkDto> { new StudentSolutionsTableHomeworkDto
-            {
-                Id = 2, Tasks = new List<StudentSolutionsTableTaskDto> { new StudentSolutionsTableTaskDto
-                {
-                    Id = 3, Solutions = new List<SolutionDto> { new SolutionDto { Id = 4, TaskId = 3, Rating = 8 } }
-                } }
-            } }
-        } };
         var solutions = new Mock<ISolutionsServiceClient>();
-        solutions.Setup(s => s.GetCourseStatistics(1, viewer)).ReturnsAsync(rows);
+        solutions.Setup(s => s.GetCourseStatistics(1, viewer)).ReturnsAsync(() => Statistics(
+            new StudentSolutionsTableTaskDto
+            {
+                Id = 3, Solutions = { new SolutionDto { Id = 4, TaskId = 3, Rating = 8 } }
+            }));
         solutions.Setup(s => s.GetBenchmarkStatistics(1)).ReturnsAsync(new StatisticsCourseStudentsBenchmarkDTO
         {
             AverageStudentSolutions = new[] { new StatisticsCourseMeasureSolutionModel { TaskId = 3, Rating = 8 } },
             BestStudentSolutions = new[] { new StatisticsCourseMeasureSolutionModel { TaskId = 3, Rating = 10 } }
         });
         var controller = new StatisticsController(solutions.Object, auth.Object, courses.Object) { ControllerContext = Viewer(viewer) };
-        var statsResult = await controller.GetCourseStatistics(1);
-        Assert.That(statsResult, Is.TypeOf<OkObjectResult>());
-        Assert.That(rows[0].Homeworks[0].Tasks[0].Solutions[0].Rating, Is.EqualTo(hidden ? null : (int?)8));
+        var statsResult = (OkObjectResult)await controller.GetCourseStatistics(1);
+        var row = ((IEnumerable<StatisticsCourseMatesModel>)statsResult.Value).Single();
+        Assert.That(row.Homeworks[0].Tasks[0].Solutions[0].Rating, Is.EqualTo(hidden ? null : (int?)8));
         var chartResult = (OkObjectResult)await controller.GetChartStatistics(1);
         var chart = (AdvancedCourseStatisticsViewModel)chartResult.Value;
         Assert.That(chart.AverageStudentSolutions.Length, Is.EqualTo(hidden ? 0 : 1));

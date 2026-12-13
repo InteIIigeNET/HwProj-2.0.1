@@ -63,7 +63,7 @@ public class StatisticsController : AggregationController
         if (!course.MentorIds.Contains(UserId) && !course.AcceptedStudents.Any(s => s.StudentId == UserId)) return Forbid();
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
         if (statistics == null) return Forbid();
-        GradeVisibility.Apply(statistics, GradeVisibility.HiddenTaskIds(course, UserId));
+        GradeVisibility.ApplyToStatistics(statistics, GradeVisibility.HiddenTasks(course, UserId));
 
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var getStudentsTask = AuthServiceClient.GetAccountsData(studentIds);
@@ -103,8 +103,7 @@ public class StatisticsController : AggregationController
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
         var hiddenTasks = GradeVisibility.HiddenTasks(course, UserId).ToArray();
         GradeVisibility.HideMaxRatings(hiddenTasks);
-        var hiddenTaskIds = hiddenTasks.Select(t => t.Id).ToHashSet();
-        GradeVisibility.Apply(statistics, hiddenTaskIds);
+        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(statistics, hiddenTasks);
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var studentsData = await AuthServiceClient.GetAccountsData(studentIds);
 

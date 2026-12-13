@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HwProj.AuthService.Client;
-using HwProj.CoursesService.Client;
 using HwProj.Models.CoursesService;
-using HwProj.Models.SolutionsService;
+using HwProj.Models.CoursesService.ViewModels;
 using HwProj.NotificationsService.API.Models;
 using HwProj.Models.Result;
 using HwProj.NotificationsService.API.Repositories;
@@ -42,7 +44,8 @@ namespace HwProj.NotificationsService.API.Services.Digest
 
         private readonly INotificationsRepository _notificationsRepository;
         private readonly IAuthServiceClient _authServiceClient;
-        private readonly ICoursesServiceClient _coursesServiceClient;
+        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly string _coursesUrl;
         private readonly IEmailService _emailService;
         private readonly IMemoryCache _cache;
         private readonly DigestOptions _options;
@@ -52,7 +55,7 @@ namespace HwProj.NotificationsService.API.Services.Digest
         public DigestService(
             INotificationsRepository notificationsRepository,
             IAuthServiceClient authServiceClient,
-            ICoursesServiceClient coursesServiceClient,
+            IHttpClientFactory httpClientFactory,
             IEmailService emailService,
             IMemoryCache cache,
             IOptions<DigestOptions> options,
@@ -61,7 +64,8 @@ namespace HwProj.NotificationsService.API.Services.Digest
         {
             _notificationsRepository = notificationsRepository;
             _authServiceClient = authServiceClient;
-            _coursesServiceClient = coursesServiceClient;
+            _httpClientFactory = httpClientFactory;
+            _coursesUrl = configuration["Services:Courses"]?.TrimEnd('/');
             _emailService = emailService;
             _cache = cache;
             _options = options.Value;
@@ -156,32 +160,51 @@ namespace HwProj.NotificationsService.API.Services.Digest
                 if (!accounts.TryGetValue(recipientId, out var account) || string.IsNullOrEmpty(account.Email))
                     continue;
 
-                await ApplyGradeVisibilityAsync(items, recipientId);
+                await ApplyGradeVisibilityAsync(items, recipientId, cancellationToken);
                 digests.Add(new DigestEmail(account.Email, account.Name, DigestBuilder.Build(items, until, _siteUrl)));
             }
 
             await _emailService.SendDigestsAsync(digests, cancellationToken);
         }
 
-        private async Task ApplyGradeVisibilityAsync(DigestItem[] items, string recipientId)
+        private async Task ApplyGradeVisibilityAsync(DigestItem[] items, string recipientId,
+            CancellationToken cancellationToken = default)
         {
-            // Настройка могла измениться после создания уведомления, но до отправки письма.
-            foreach (var taskItems in items.Where(i => i.Kind == DigestItemKind.SolutionRated && i.TaskId.HasValue)
-                         .GroupBy(i => i.TaskId.Value))
+            // Скрытие могли включить между оцениванием и отправкой сводки.
+            foreach (var ratings in items.Where(i => i.Kind == DigestItemKind.SolutionRated && i.Rating.HasValue)
+                         .GroupBy(i => i.CourseId))
             {
-                var course = await _coursesServiceClient.GetCourseByTask(taskItems.Key);
-                var hidden = course == null || (!course.MentorIds.Contains(recipientId) &&
-                    course.Homeworks.Any(h => h.Tags.Contains(HomeworkTags.HideRatings) &&
-                                              h.Tasks.Any(t => t.Id == taskItems.Key)));
-                if (!hidden) continue;
-                foreach (var item in taskItems)
-                {
-                    item.IsRatingHidden = true;
-                    item.Rating = null;
-                    item.MaxRating = null;
-                    item.PreviousRating = null;
-                    item.Comment = SolutionCommentUtils.WithoutCriterionScores(item.Comment);
-                }
+                var course = await GetCourseForDigestAsync(ratings.Key, recipientId, cancellationToken);
+                if (course?.MentorIds?.Contains(recipientId) == true) continue;
+
+                var visibleTasks = course?.Homeworks?
+                    .Where(h => h.Tags != null && !h.Tags.Contains(HomeworkTags.HideRatings))
+                    .SelectMany(h => h.Tasks).Select(t => t.Id).ToHashSet();
+                foreach (var item in ratings)
+                    if (!item.TaskId.HasValue || visibleTasks?.Contains(item.TaskId.Value) != true)
+                        item.HideRating();
+            }
+        }
+
+        private async Task<CourseDTO> GetCourseForDigestAsync(long courseId, string recipientId,
+            CancellationToken cancellationToken)
+        {
+            if (courseId <= 0 || string.IsNullOrEmpty(_coursesUrl)) return null;
+            try
+            {
+                // У фоновой рассылки нет HttpContext. Фильтры курса должны применяться к получателю письма.
+                using var client = _httpClientFactory.CreateClient();
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"{_coursesUrl}/api/Courses/{courseId}");
+                request.Headers.Add("UserId", recipientId);
+                using var response = await client.SendAsync(request, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<CourseDTO>(cancellationToken: cancellationToken);
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is JsonException ||
+                                       ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Cannot check course {CourseId} for digest. Scores will be hidden.", courseId);
+                return null;
             }
         }
     }
