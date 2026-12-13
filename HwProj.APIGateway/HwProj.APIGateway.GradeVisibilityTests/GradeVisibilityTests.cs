@@ -47,7 +47,12 @@ public class GradeVisibilityTests
             Tags = hide ? new List<string> { HomeworkTags.HideRatings } : new List<string>(),
             Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel
             {
-                Id = 3, MaxRating = 10, Tags = hide ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>()
+                Id = 3, MaxRating = 10, Tags = hide ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>(),
+                Criteria = new List<CriterionViewModel>
+                {
+                    new() { Name = "Код", MaxPoints = 10 },
+                    new() { Name = "Срок", Type = CriterionType.Deadline, MaxPoints = 3 }
+                }
             } }
         } }
     };
@@ -70,7 +75,7 @@ public class GradeVisibilityTests
         var courses = new Mock<ICoursesServiceClient>();
         courses.Setup(c => c.GetCourseView(1)).ReturnsAsync(Course(hide));
         courses.Setup(c => c.GetHomework(2)).ReturnsAsync(Course(hide).Homeworks[0]);
-        courses.Setup(c => c.GetTask(3, false)).ReturnsAsync(Course(hide).Homeworks[0].Tasks[0]);
+        courses.Setup(c => c.GetTask(3, true)).ReturnsAsync(Course(hide).Homeworks[0].Tasks[0]);
         courses.Setup(c => c.GetCourseLecturersIds(1)).ReturnsAsync(new[] { "mentor" });
         courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(Course(hide));
         var auth = new Mock<IAuthServiceClient>();
@@ -81,10 +86,19 @@ public class GradeVisibilityTests
 
         var course = (OkObjectResult)await courseController.GetCourseData(1);
         var homework = (OkObjectResult)await homeworkController.GetHomework(2);
-        var task = (OkObjectResult)await taskController.GetTask(3, false);
-        Assert.That(((CourseViewModel)course.Value).Homeworks[0].Tasks[0].MaxRating, Is.EqualTo(expected));
-        Assert.That(((HomeworkViewModel)homework.Value).Tasks[0].MaxRating, Is.EqualTo(expected));
-        Assert.That(((HomeworkTaskViewModel)task.Value).MaxRating, Is.EqualTo(expected));
+        var task = (OkObjectResult)await taskController.GetTask(3, true);
+        foreach (var item in new[]
+        {
+            ((CourseViewModel)course.Value).Homeworks[0].Tasks[0],
+            ((HomeworkViewModel)homework.Value).Tasks[0],
+            (HomeworkTaskViewModel)task.Value
+        })
+        {
+            Assert.That(item.MaxRating, Is.EqualTo(expected));
+            Assert.That(item.Criteria.Select(c => c.Name), Is.EqualTo(new[] { "Код", "Срок" }));
+            Assert.That(item.Criteria.Select(c => c.MaxPoints), Is.EqualTo(
+                expected.HasValue ? new int?[] { 10, 3 } : new int?[] { null, null }));
+        }
         if (!hide)
         {
             courses.Verify(c => c.GetCourseLecturersIds(1), Times.Never);
@@ -111,7 +125,21 @@ public class GradeVisibilityTests
         Assert.That(document.RootElement.TryGetProperty("isRatingHidden", out _), Is.False);
         Assert.That(document.RootElement.TryGetProperty("requiresRevision", out _), Is.False);
         Assert.That(response.State, Is.EqualTo(expected));
-        Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок."));
+        Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок.\n\n| Критерий оценивания |\n| --- |\n| Код |"));
+    }
+
+    [Test]
+    public void HiddenCriteriaKeepNamesOnlyAndPreserveComment()
+    {
+        var solution = new SolutionDto
+        {
+            LecturerComment = "| Критерий оценивания | Баллы |\n| --- | --- |\n" +
+                "| Задача 2 | 4 / 8 |\n| Дедлайн (сдано позже на 2 дня) | -3 |\n" +
+                "| Срок (сдано вовремя) | ✅ |\n| Доп. оценка | 1 |\n\nПроверьте пример 5."
+        };
+        GradeVisibility.HideRating(solution);
+        Assert.That(solution.LecturerComment, Is.EqualTo(
+            "| Критерий оценивания |\n| --- |\n| Задача 2 |\n| Дедлайн |\n| Срок |\n\nПроверьте пример 5."));
     }
 
     private static StudentSolutionsTableDto[] Statistics(params StudentSolutionsTableTaskDto[] tasks) =>

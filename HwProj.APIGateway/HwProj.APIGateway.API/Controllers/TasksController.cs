@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Linq;
 using System.Threading.Tasks;
+using HwProj.APIGateway.API.Services;
 using HwProj.CoursesService.Client;
 using HwProj.Models.CoursesService;
 using HwProj.Models.CoursesService.ViewModels;
@@ -26,7 +27,7 @@ public class TasksController(ICoursesServiceClient coursesClient) : ControllerBa
         {
             var course = await coursesClient.GetCourseByTask(taskId);
             if (course?.MentorIds.Contains(User.FindFirst("_id")?.Value) != true)
-                result.MaxRating = null;
+                GradeVisibility.HideMaxRatings(new[] { result });
         }
         return Ok(result);
     }

@@ -121,7 +121,7 @@ namespace HwProj.CoursesService.API.Domains
             Id = criterion.Id,
             Type = (Models.CriterionType)criterion.Type,
             Name = criterion.Name,
-            MaxPoints = criterion.MaxPoints,
+            MaxPoints = criterion.MaxPoints ?? 0,
             Arguments = criterion.Arguments
         };
 

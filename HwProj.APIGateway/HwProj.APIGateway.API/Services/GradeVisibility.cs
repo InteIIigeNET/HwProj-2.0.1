@@ -21,14 +21,19 @@ public static class GradeVisibility
 
     public static void HideMaxRatings(IEnumerable<HomeworkTaskViewModel> tasks)
     {
-        foreach (var task in tasks) task.MaxRating = null;
+        foreach (var task in tasks)
+        {
+            task.MaxRating = null;
+            if (task.Criteria == null) continue;
+            foreach (var criterion in task.Criteria) criterion.MaxPoints = null;
+        }
     }
 
     public static void HideRating(SolutionDto solution)
     {
         solution.Rating = null;
         solution.State = HiddenState(solution.State);
-        solution.LecturerComment = SolutionCommentUtils.WithoutCriterionScores(solution.LecturerComment);
+        solution.LecturerComment = SolutionCommentUtils.WithoutCriterionScores(solution.LecturerComment, keepCriterionNames: true);
     }
 
     public static void Apply(IEnumerable<TaskDeadlineView> deadlines)
