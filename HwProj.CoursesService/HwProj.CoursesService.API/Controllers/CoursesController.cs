@@ -201,6 +201,16 @@ namespace HwProj.CoursesService.API.Controllers
             return courses;
         }
 
+        [HttpGet("unratedSolutionsContext")]
+        public async Task<IActionResult> GetUnratedSolutionsContext([FromQuery] long? taskId)
+        {
+            var userId = Request.GetUserIdFromHeader();
+            if (string.IsNullOrEmpty(userId)) return Forbid();
+
+            var courses = await _coursesService.GetUnratedSolutionsCoursesAsync(userId, taskId);
+            return Ok(courses);
+        }
+
         [HttpGet("acceptLecturer/{courseId}")]
         [ServiceFilter(typeof(CourseMentorOnlyAttribute))]
         public async Task<IActionResult> AcceptLecturer(long courseId, [FromQuery] string lecturerEmail,

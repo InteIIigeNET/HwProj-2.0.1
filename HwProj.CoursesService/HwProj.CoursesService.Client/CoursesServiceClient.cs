@@ -94,6 +94,18 @@ namespace HwProj.CoursesService.Client
             return response.IsSuccessStatusCode ? await response.DeserializeAsync<CourseTableContextDTO>() : null;
         }
 
+        public async Task<UnratedSolutionsCourseDTO[]> GetUnratedSolutionsCourses(long? taskId = null)
+        {
+            var query = taskId.HasValue ? $"?taskId={taskId.Value}" : string.Empty;
+            using var httpRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                _coursesServiceUri + $"api/Courses/unratedSolutionsContext{query}");
+
+            httpRequest.TryAddUserId(_httpContextAccessor);
+            var response = await _httpClient.SendAsync(httpRequest);
+            return await response.DeserializeAsync<UnratedSolutionsCourseDTO[]>();
+        }
+
         public async Task<CourseDTO?> GetCourseById(long courseId)
         {
             using var httpRequest = new HttpRequestMessage(

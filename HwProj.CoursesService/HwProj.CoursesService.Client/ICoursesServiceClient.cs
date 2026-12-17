@@ -18,6 +18,7 @@ namespace HwProj.CoursesService.Client
         Task<CourseTableContextDTO?> GetCourseTableContext(long courseId);
 
         Task<CourseTableContextDTO?> GetCourseTableContextByTask(long taskId);
+        Task<UnratedSolutionsCourseDTO[]> GetUnratedSolutionsCourses(long? taskId = null);
         Task<Result> DeleteCourse(long courseId);
         Task<Result<long>> CreateCourse(CreateCourseViewModel model);
         Task<Result> UpdateCourse(UpdateCourseViewModel model, long courseId);

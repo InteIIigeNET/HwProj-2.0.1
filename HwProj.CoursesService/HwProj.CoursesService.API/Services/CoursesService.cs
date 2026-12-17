@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using HwProj.CoursesService.API.Models;
 using HwProj.CoursesService.API.Repositories;
 using HwProj.CoursesService.API.Repositories.Groups;
+using HwProj.Models.CoursesService;
 using HwProj.Models.ContentService.DTO;
 using HwProj.ContentService.Client;
 using HwProj.EventBus.Client.Interfaces;
@@ -28,6 +29,7 @@ namespace HwProj.CoursesService.API.Services
         private readonly IEventBus _eventBus;
         private readonly IContentServiceClient _contentServiceClient;
         private readonly IGroupsRepository _groupsRepository;
+        private readonly ICourseFilterRepository _courseFilterRepository;
         private readonly ICourseFilterService _courseFilterService;
         private readonly CourseContext _context;
 
@@ -38,6 +40,7 @@ namespace HwProj.CoursesService.API.Services
             IEventBus eventBus,
             IContentServiceClient contentServiceClient,
             IGroupsRepository groupsRepository,
+            ICourseFilterRepository courseFilterRepository,
             ICourseFilterService courseFilterService,
             CourseContext context)
         {
@@ -48,6 +51,7 @@ namespace HwProj.CoursesService.API.Services
             _eventBus = eventBus;
             _contentServiceClient = contentServiceClient;
             _groupsRepository = groupsRepository;
+            _courseFilterRepository = courseFilterRepository;
             _courseFilterService = courseFilterService;
             _context = context;
         }
@@ -97,6 +101,112 @@ namespace HwProj.CoursesService.API.Services
         {
             var courseId = await _tasksRepository.GetCourseIdAsync(taskId);
             return courseId == null ? null : await GetCourseTableContextAsync(courseId.Value);
+        }
+
+        public async Task<UnratedSolutionsCourseDTO[]> GetUnratedSolutionsCoursesAsync(string userId, long? taskId = null)
+        {
+            var tasksQuery =
+                from course in _context.Courses.AsNoTracking()
+                where course.Mentors.Any(m => m.UserId == userId)
+                from homework in course.Homeworks
+                from task in homework.Tasks
+                orderby course.Id, homework.Id, task.Id
+                select new
+                {
+                    CourseId = course.Id,
+                    CourseName = course.Name,
+                    CourseGroupName = course.GroupName,
+                    CourseIsCompleted = course.IsCompleted,
+                    HomeworkId = homework.Id,
+                    HomeworkTitle = homework.Title,
+                    HomeworkTags = homework.Tags,
+                    HomeworkHasDeadline = homework.HasDeadline,
+                    HomeworkDeadlineDate = homework.DeadlineDate,
+                    TaskId = task.Id,
+                    TaskTitle = task.Title,
+                    TaskHasDeadline = task.HasDeadline,
+                    TaskDeadlineDate = task.DeadlineDate
+                };
+
+            if (taskId.HasValue)
+            {
+                var targetTaskId = taskId.Value;
+                tasksQuery = tasksQuery.Where(row => row.TaskId == targetTaskId);
+            }
+
+            var taskRows = await tasksQuery.ToArrayAsync();
+            if (taskRows.Length == 0) return Array.Empty<UnratedSolutionsCourseDTO>();
+
+            var courseIds = taskRows.Select(row => row.CourseId).Distinct().ToArray();
+            var acceptedStudents = await _courseMatesRepository
+                .FindAll(cm => courseIds.Contains(cm.CourseId) && cm.IsAccepted)
+                .Select(cm => new { cm.CourseId, cm.StudentId })
+                .ToArrayAsync();
+
+            var acceptedByCourse = acceptedStudents
+                .GroupBy(student => student.CourseId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(student => student.StudentId).Distinct().OrderBy(id => id).ToArray());
+
+            var filters = await _courseFilterRepository.GetAsync(userId, courseIds);
+            var filtersByCourse = filters
+                .Where(filter => filter.CourseFilter?.Filter != null)
+                .GroupBy(filter => filter.CourseId)
+                .ToDictionary(group => group.Key, group => group.Last().CourseFilter.Filter);
+
+            var result = new List<UnratedSolutionsCourseDTO>();
+
+            foreach (var courseGroup in taskRows.GroupBy(row => row.CourseId))
+            {
+                filtersByCourse.TryGetValue(courseGroup.Key, out var filter);
+
+                var homeworkIds = filter?.HomeworkIds;
+                var courseRows = homeworkIds != null && homeworkIds.Count > 0
+                    ? courseGroup.Where(row => homeworkIds.Contains(row.HomeworkId)).ToArray()
+                    : courseGroup.ToArray();
+
+                if (courseRows.Length == 0) continue;
+
+                var studentIds = acceptedByCourse.TryGetValue(courseGroup.Key, out var accepted)
+                    ? accepted
+                    : Array.Empty<string>();
+
+                var filterStudentIds = filter?.StudentIds;
+                if (filterStudentIds != null && filterStudentIds.Count > 0)
+                {
+                    var allowedStudentIds = filterStudentIds.ToHashSet();
+                    studentIds = studentIds.Where(id => allowedStudentIds.Contains(id)).ToArray();
+                }
+
+                var firstRow = courseRows[0];
+                result.Add(new UnratedSolutionsCourseDTO
+                {
+                    Id = courseGroup.Key,
+                    Name = firstRow.CourseName,
+                    GroupName = firstRow.CourseGroupName,
+                    IsCompleted = firstRow.CourseIsCompleted,
+                    AcceptedStudentIds = studentIds,
+                    Tasks = courseRows.Select(row =>
+                    {
+                        var hasDeadline = row.TaskHasDeadline ?? row.HomeworkHasDeadline;
+                        var tags = row.HomeworkTags?.Split(';', StringSplitOptions.RemoveEmptyEntries) ??
+                                   Array.Empty<string>();
+
+                        return new UnratedSolutionsTaskDTO
+                        {
+                            Id = row.TaskId,
+                            Title = row.TaskTitle,
+                            HomeworkTitle = row.HomeworkTitle,
+                            DeadlineDate = row.TaskDeadlineDate ??
+                                           (hasDeadline ? row.HomeworkDeadlineDate : null),
+                            IsTest = tags.Contains(HomeworkTags.Test)
+                        };
+                    }).ToArray()
+                });
+            }
+
+            return result.ToArray();
         }
 
         public async Task<CourseDTO?> GetAsync(long id, string userId = "", bool asView = false)
