@@ -213,6 +213,26 @@ namespace HwProj.SolutionsService.API.Services
             if (taskIds.Length == 0 || studentIds?.Length == 0)
                 return Array.Empty<SolutionPreviewDto>();
 
+            var individualSolutions = GetIndividualSolutionsQuery(taskIds, studentIds);
+            var (groupStudents, groupTaskIds) = await GetGroupStudentsAsync(taskIds, studentIds);
+
+            if (groupStudents.Length == 0)
+                return await GetUnratedSolutionsWithoutGroups(individualSolutions);
+
+            return await GetGroupedUnratedSolutions(individualSolutions, groupStudents, groupTaskIds);
+        }
+
+        private IQueryable<Solution> GetIndividualSolutionsQuery(long[] taskIds, string[]? studentIds)
+        {
+            return studentIds == null
+                ? _solutionsRepository.FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId == null)
+                : _solutionsRepository.FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId == null &&
+                                                    studentIds.Contains(s.StudentId));
+        }
+
+        private async Task<(GroupStudents[] Groups, long[] TaskIds)> GetGroupStudentsAsync(
+            long[] taskIds, string[]? studentIds)
+        {
             var groupPairs = await _solutionsRepository
                 .FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId != null)
                 .Select(s => new { s.TaskId, GroupId = s.GroupId!.Value })
@@ -225,9 +245,9 @@ namespace HwProj.SolutionsService.API.Services
                   ?? Array.Empty<GroupViewModel>();
 
             var groupStudents = groups
-                .Select(g => new
+                .Select(g => new GroupStudents
                 {
-                    g.Id,
+                    Id = g.Id,
                     StudentIds = (studentIds == null
                             ? g.StudentsIds
                             : g.StudentsIds.Where(studentIds.Contains))
@@ -237,14 +257,6 @@ namespace HwProj.SolutionsService.API.Services
                 .Where(g => g.StudentIds.Length > 0)
                 .ToArray();
 
-            var individualSolutions = studentIds == null
-                ? _solutionsRepository.FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId == null)
-                : _solutionsRepository.FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId == null &&
-                                                    studentIds.Contains(s.StudentId));
-
-            if (groupStudents.Length == 0)
-                return await GetUnratedSolutionsWithoutGroups(individualSolutions);
-
             var activeGroupIds = groupStudents.Select(g => g.Id).ToArray();
             var groupTaskIds = groupPairs
                 .Where(p => activeGroupIds.Contains(p.GroupId))
@@ -252,11 +264,38 @@ namespace HwProj.SolutionsService.API.Services
                 .Distinct()
                 .ToArray();
 
-            var groupSolutionBase = _solutionsRepository.FindAll(s =>
-                groupTaskIds.Contains(s.TaskId) && s.GroupId != null && activeGroupIds.Contains(s.GroupId.Value));
+            return (groupStudents, groupTaskIds);
+        }
 
-            var groupLatest = await groupSolutionBase
-                .Where(s => !groupSolutionBase.Any(next =>
+        private async Task<SolutionPreviewDto[]> GetGroupedUnratedSolutions(
+            IQueryable<Solution> individualSolutions,
+            GroupStudents[] groupStudents,
+            long[] groupTaskIds)
+        {
+            var activeGroupIds = groupStudents.Select(g => g.Id).ToArray();
+            var groupLatest = await GetLatestGroupSolutionsAsync(groupTaskIds, activeGroupIds);
+
+            var memberIds = groupStudents.SelectMany(g => g.StudentIds).Distinct().ToArray();
+            var individualLatest = await GetLatestIndividualSolutionsAsync(groupTaskIds, memberIds);
+
+            var plainPreviews = await GetUnratedSolutionsWithoutGroups(individualSolutions);
+            var previews = MergeSolutionPreviews(plainPreviews, groupLatest, individualLatest, groupStudents);
+
+            return previews
+                .OrderBy(p => p.PublicationDate)
+                .ThenBy(p => p.SolutionId)
+                .ThenBy(p => p.TaskId)
+                .ThenBy(p => p.StudentId)
+                .ToArray();
+        }
+
+        private async Task<SolutionCandidate[]> GetLatestGroupSolutionsAsync(long[] taskIds, long[] groupIds)
+        {
+            var groupSolutions = _solutionsRepository.FindAll(s =>
+                taskIds.Contains(s.TaskId) && s.GroupId != null && groupIds.Contains(s.GroupId.Value));
+
+            return await groupSolutions
+                .Where(s => !groupSolutions.Any(next =>
                     next.TaskId == s.TaskId &&
                     next.GroupId == s.GroupId &&
                     (next.PublicationDate > s.PublicationDate ||
@@ -268,19 +307,21 @@ namespace HwProj.SolutionsService.API.Services
                     SolutionId = s.Id,
                     State = s.State,
                     PublicationDate = s.PublicationDate,
-                    HasNonPosted = groupSolutionBase.Any(previous =>
+                    HasNonPosted = groupSolutions.Any(previous =>
                         previous.TaskId == s.TaskId &&
                         previous.GroupId == s.GroupId &&
                         previous.State != SolutionState.Posted)
                 })
                 .ToArrayAsync();
+        }
 
-            var memberIds = groupStudents.SelectMany(g => g.StudentIds).Distinct().ToArray();
-            var individualSolutionBase = _solutionsRepository.FindAll(s =>
-                groupTaskIds.Contains(s.TaskId) && memberIds.Contains(s.StudentId) && s.GroupId == null);
+        private async Task<SolutionCandidate[]> GetLatestIndividualSolutionsAsync(long[] taskIds, string[] studentIds)
+        {
+            var individualSolutions = _solutionsRepository.FindAll(s =>
+                taskIds.Contains(s.TaskId) && studentIds.Contains(s.StudentId) && s.GroupId == null);
 
-            var individualLatest = await individualSolutionBase
-                .Where(s => !individualSolutionBase.Any(next =>
+            return await individualSolutions
+                .Where(s => !individualSolutions.Any(next =>
                     next.TaskId == s.TaskId &&
                     next.StudentId == s.StudentId &&
                     (next.PublicationDate > s.PublicationDate ||
@@ -293,14 +334,20 @@ namespace HwProj.SolutionsService.API.Services
                     SolutionId = s.Id,
                     State = s.State,
                     PublicationDate = s.PublicationDate,
-                    HasNonPosted = individualSolutionBase.Any(previous =>
+                    HasNonPosted = individualSolutions.Any(previous =>
                         previous.TaskId == s.TaskId &&
                         previous.StudentId == s.StudentId &&
                         previous.State != SolutionState.Posted)
                 })
                 .ToArrayAsync();
+        }
 
-            var plainPreviews = await GetUnratedSolutionsWithoutGroups(individualSolutions);
+        private static List<SolutionPreviewDto> MergeSolutionPreviews(
+            SolutionPreviewDto[] plainPreviews,
+            SolutionCandidate[] groupLatest,
+            SolutionCandidate[] individualLatest,
+            GroupStudents[] groupStudents)
+        {
             var individualByStudentTask = individualLatest.ToDictionary(s => (s.TaskId, s.StudentId));
             var groupByTaskGroup = groupLatest.ToDictionary(s => (s.TaskId, s.GroupId!.Value));
             var groupIdsByStudent = groupStudents
@@ -331,16 +378,7 @@ namespace HwProj.SolutionsService.API.Services
                         candidates.Add(groupSolution);
                 }
 
-                var lastSolution = candidates[0];
-                for (var i = 1; i < candidates.Count; i++)
-                {
-                    var candidate = candidates[i];
-                    if (candidate.PublicationDate > lastSolution.PublicationDate ||
-                        candidate.PublicationDate == lastSolution.PublicationDate &&
-                        candidate.SolutionId > lastSolution.SolutionId)
-                        lastSolution = candidate;
-                }
-
+                var lastSolution = GetLatestCandidate(candidates);
                 if (lastSolution.State != SolutionState.Posted) continue;
 
                 previews.Add(new SolutionPreviewDto
@@ -354,12 +392,22 @@ namespace HwProj.SolutionsService.API.Services
                 });
             }
 
-            return previews
-                .OrderBy(p => p.PublicationDate)
-                .ThenBy(p => p.SolutionId)
-                .ThenBy(p => p.TaskId)
-                .ThenBy(p => p.StudentId)
-                .ToArray();
+            return previews;
+        }
+
+        private static SolutionCandidate GetLatestCandidate(List<SolutionCandidate> candidates)
+        {
+            var lastSolution = candidates[0];
+            for (var i = 1; i < candidates.Count; i++)
+            {
+                var candidate = candidates[i];
+                if (candidate.PublicationDate > lastSolution.PublicationDate ||
+                    candidate.PublicationDate == lastSolution.PublicationDate &&
+                    candidate.SolutionId > lastSolution.SolutionId)
+                    lastSolution = candidate;
+            }
+
+            return lastSolution;
         }
 
         private static async Task<SolutionPreviewDto[]> GetUnratedSolutionsWithoutGroups(IQueryable<Solution> getSolutionsQuery)
@@ -522,6 +570,12 @@ namespace HwProj.SolutionsService.API.Services
             {
                 Credentials = new Credentials(token)
             };
+        }
+
+        private sealed class GroupStudents
+        {
+            public long Id { get; set; }
+            public string[] StudentIds { get; set; } = Array.Empty<string>();
         }
 
         private sealed class SolutionCandidate
