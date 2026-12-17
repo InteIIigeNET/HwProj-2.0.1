@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AutoMapper;
@@ -208,44 +209,161 @@ namespace HwProj.SolutionsService.API.Services
         {
             var taskIds = model.TaskIds;
             var studentIds = model.StudentIds;
-            var getSolutionsQuery = studentIds == null
-                ? _solutionsRepository.FindAll(t => taskIds.Contains(t.TaskId))
-                : _solutionsRepository.FindAll(t => taskIds.Contains(t.TaskId) && studentIds.Contains(t.StudentId));
 
-            var groupIds = await getSolutionsQuery
-                .Where(t => t.GroupId != null)
-                .Select(s => s.GroupId!.Value)
+            if (taskIds.Length == 0 || studentIds?.Length == 0)
+                return Array.Empty<SolutionPreviewDto>();
+
+            var groupPairs = await _solutionsRepository
+                .FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId != null)
+                .Select(s => new { s.TaskId, GroupId = s.GroupId!.Value })
                 .Distinct()
                 .ToArrayAsync();
 
-            if (groupIds.Any())
-            {
-                var groups = await _coursesServiceClient.GetGroupsById(groupIds);
+            var groups = groupPairs.Length == 0
+                ? Array.Empty<GroupViewModel>()
+                : await _coursesServiceClient.GetGroupsById(groupPairs.Select(p => p.GroupId).Distinct().ToArray())
+                  ?? Array.Empty<GroupViewModel>();
 
-                return (await getSolutionsQuery.ToListAsync())
-                    .GroupBy(t => t.TaskId)
-                    .Select(t =>
-                        (t.Key, TaskSolutions: SolutionsDomain.GetStudentsSolutions(t.ToList(), groups)))
-                    .SelectMany(grouped => grouped.TaskSolutions.Select(studentSolutions =>
-                    {
-                        var lastSolution = studentSolutions.Solutions.Last();
-                        return lastSolution.State == SolutionState.Posted
-                            ? new SolutionPreviewDto
-                            {
-                                StudentId = studentSolutions.StudentId,
-                                TaskId = grouped.Key,
-                                SolutionId = lastSolution.Id,
-                                GroupId = lastSolution.GroupId,
-                                PublicationDate = lastSolution.PublicationDate,
-                                IsFirstTry = studentSolutions.Solutions.All(s => s.State == SolutionState.Posted)
-                            }
-                            : null;
-                    }))
-                    .Where(t => t != null)
-                    .OrderBy(t => t!.PublicationDate)
-                    .ToArray();
+            var groupStudents = groups
+                .Select(g => new
+                {
+                    g.Id,
+                    StudentIds = (studentIds == null
+                            ? g.StudentsIds
+                            : g.StudentsIds.Where(studentIds.Contains))
+                        .Distinct()
+                        .ToArray()
+                })
+                .Where(g => g.StudentIds.Length > 0)
+                .ToArray();
+
+            var individualSolutions = studentIds == null
+                ? _solutionsRepository.FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId == null)
+                : _solutionsRepository.FindAll(s => taskIds.Contains(s.TaskId) && s.GroupId == null &&
+                                                    studentIds.Contains(s.StudentId));
+
+            if (groupStudents.Length == 0)
+                return await GetUnratedSolutionsWithoutGroups(individualSolutions);
+
+            var activeGroupIds = groupStudents.Select(g => g.Id).ToArray();
+            var groupTaskIds = groupPairs
+                .Where(p => activeGroupIds.Contains(p.GroupId))
+                .Select(p => p.TaskId)
+                .Distinct()
+                .ToArray();
+
+            var groupSolutionBase = _solutionsRepository.FindAll(s =>
+                groupTaskIds.Contains(s.TaskId) && s.GroupId != null && activeGroupIds.Contains(s.GroupId.Value));
+
+            var groupLatest = await groupSolutionBase
+                .Where(s => !groupSolutionBase.Any(next =>
+                    next.TaskId == s.TaskId &&
+                    next.GroupId == s.GroupId &&
+                    (next.PublicationDate > s.PublicationDate ||
+                     next.PublicationDate == s.PublicationDate && next.Id > s.Id)))
+                .Select(s => new SolutionCandidate
+                {
+                    TaskId = s.TaskId,
+                    GroupId = s.GroupId,
+                    SolutionId = s.Id,
+                    State = s.State,
+                    PublicationDate = s.PublicationDate,
+                    HasNonPosted = groupSolutionBase.Any(previous =>
+                        previous.TaskId == s.TaskId &&
+                        previous.GroupId == s.GroupId &&
+                        previous.State != SolutionState.Posted)
+                })
+                .ToArrayAsync();
+
+            var memberIds = groupStudents.SelectMany(g => g.StudentIds).Distinct().ToArray();
+            var individualSolutionBase = _solutionsRepository.FindAll(s =>
+                groupTaskIds.Contains(s.TaskId) && memberIds.Contains(s.StudentId) && s.GroupId == null);
+
+            var individualLatest = await individualSolutionBase
+                .Where(s => !individualSolutionBase.Any(next =>
+                    next.TaskId == s.TaskId &&
+                    next.StudentId == s.StudentId &&
+                    (next.PublicationDate > s.PublicationDate ||
+                     next.PublicationDate == s.PublicationDate && next.Id > s.Id)))
+                .Select(s => new SolutionCandidate
+                {
+                    TaskId = s.TaskId,
+                    StudentId = s.StudentId,
+                    GroupId = s.GroupId,
+                    SolutionId = s.Id,
+                    State = s.State,
+                    PublicationDate = s.PublicationDate,
+                    HasNonPosted = individualSolutionBase.Any(previous =>
+                        previous.TaskId == s.TaskId &&
+                        previous.StudentId == s.StudentId &&
+                        previous.State != SolutionState.Posted)
+                })
+                .ToArrayAsync();
+
+            var plainPreviews = await GetUnratedSolutionsWithoutGroups(individualSolutions);
+            var individualByStudentTask = individualLatest.ToDictionary(s => (s.TaskId, s.StudentId));
+            var groupByTaskGroup = groupLatest.ToDictionary(s => (s.TaskId, s.GroupId!.Value));
+            var groupIdsByStudent = groupStudents
+                .SelectMany(g => g.StudentIds.Select(studentId => (g.Id, studentId)))
+                .GroupBy(x => x.studentId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Id).ToArray());
+            var groupStudentIds = groupStudents.ToDictionary(g => g.Id, g => g.StudentIds);
+
+            var affectedPairs = new HashSet<(long TaskId, string StudentId)>();
+            foreach (var groupSolution in groupLatest)
+            {
+                foreach (var studentId in groupStudentIds[groupSolution.GroupId!.Value])
+                    affectedPairs.Add((groupSolution.TaskId, studentId));
             }
 
+            var previews = new List<SolutionPreviewDto>(plainPreviews);
+            previews.RemoveAll(p => affectedPairs.Contains((p.TaskId, p.StudentId)));
+
+            foreach (var pair in affectedPairs)
+            {
+                var candidates = new List<SolutionCandidate>();
+                if (individualByStudentTask.TryGetValue(pair, out var individualSolution))
+                    candidates.Add(individualSolution);
+
+                foreach (var groupId in groupIdsByStudent[pair.StudentId])
+                {
+                    if (groupByTaskGroup.TryGetValue((pair.TaskId, groupId), out var groupSolution))
+                        candidates.Add(groupSolution);
+                }
+
+                var lastSolution = candidates[0];
+                for (var i = 1; i < candidates.Count; i++)
+                {
+                    var candidate = candidates[i];
+                    if (candidate.PublicationDate > lastSolution.PublicationDate ||
+                        candidate.PublicationDate == lastSolution.PublicationDate &&
+                        candidate.SolutionId > lastSolution.SolutionId)
+                        lastSolution = candidate;
+                }
+
+                if (lastSolution.State != SolutionState.Posted) continue;
+
+                previews.Add(new SolutionPreviewDto
+                {
+                    StudentId = pair.StudentId,
+                    SolutionId = lastSolution.SolutionId,
+                    TaskId = pair.TaskId,
+                    GroupId = lastSolution.GroupId,
+                    PublicationDate = lastSolution.PublicationDate,
+                    IsFirstTry = candidates.All(c => !c.HasNonPosted)
+                });
+            }
+
+            return previews
+                .OrderBy(p => p.PublicationDate)
+                .ThenBy(p => p.SolutionId)
+                .ThenBy(p => p.TaskId)
+                .ThenBy(p => p.StudentId)
+                .ToArray();
+        }
+
+        private static async Task<SolutionPreviewDto[]> GetUnratedSolutionsWithoutGroups(IQueryable<Solution> getSolutionsQuery)
+        {
             return await getSolutionsQuery
                 .Where(s => !getSolutionsQuery.Any(previous =>
                     previous.TaskId == s.TaskId &&
@@ -404,6 +522,17 @@ namespace HwProj.SolutionsService.API.Services
             {
                 Credentials = new Credentials(token)
             };
+        }
+
+        private sealed class SolutionCandidate
+        {
+            public long TaskId { get; set; }
+            public string StudentId { get; set; } = null!;
+            public long? GroupId { get; set; }
+            public long SolutionId { get; set; }
+            public SolutionState State { get; set; }
+            public DateTime PublicationDate { get; set; }
+            public bool HasNonPosted { get; set; }
         }
     }
 }
