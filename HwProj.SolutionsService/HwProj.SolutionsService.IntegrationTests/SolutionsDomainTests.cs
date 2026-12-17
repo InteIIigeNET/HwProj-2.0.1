@@ -58,6 +58,18 @@ namespace HwProj.SolutionsService.IntegrationTests
             })
             .ToList();
 
+        private List<SolutionDto> GenerateTestSolutionDtosForTask(int amount, long taskId) => Enumerable
+            .Range(1, amount)
+            .Select(i => new SolutionDto
+            {
+                Id = i,
+                TaskId = taskId,
+                Rating = 5,
+                Comment = $"Solution ${i}",
+                State = SolutionState.Rated
+            })
+            .ToList();
+
         private GroupViewModel GenerateGroupViewModel(long id, string[] studentIds) => new()
         {
             Id = id,
@@ -77,9 +89,9 @@ namespace HwProj.SolutionsService.IntegrationTests
             Tasks = GenerateHomeworkTaskViewModels(taskAmount, id)
         };
 
-        private List<Solution> MakeTestSolutions(CourseMateViewModel[] courseMates, GroupViewModel[] groups)
+        private List<SolutionDto> MakeTestSolutions(CourseMateViewModel[] courseMates, GroupViewModel[] groups)
         {
-            var solutions = GenerateTestSolutionsForTask(3, 1);
+            var solutions = GenerateTestSolutionDtosForTask(3, 1);
             solutions[0].StudentId = courseMates[0].StudentId;
             solutions[1].StudentId = courseMates[1].StudentId;
             solutions[2].StudentId = courseMates[1].StudentId;
@@ -101,15 +113,11 @@ namespace HwProj.SolutionsService.IntegrationTests
 
             var solutions = MakeTestSolutions(courseMates, groups);
 
-            var solutionsStatsContext = new StudentsSolutionsTableContext()
-            {
-                CourseMates = courseMates,
-                Homeworks = new List<HomeworkViewModel>(new[] { homework }),
-                Solutions = solutions,
-                Groups = groups
-            };
-
-            var result = SolutionsDomain.GetCourseSolutionsTable(solutionsStatsContext);
+            var result = SolutionsDomain.GetCourseSolutionsTable(
+                courseMates,
+                new List<HomeworkViewModel> { homework },
+                solutions,
+                groups);
             var firstStudentSolutions = result
                 .First(t => t.StudentId == courseMates[0].StudentId).Homeworks
                 .SelectMany(s => s.Tasks).SelectMany(t => t.Solutions).ToArray();

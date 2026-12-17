@@ -204,36 +204,54 @@ namespace HwProj.SolutionsService.API.Controllers
                 .ToArray();
 
             var userId = Request.GetUserIdFromHeader();
-            var solutions = await _solutionsRepository.FindAll(t => taskIds.Contains(t.TaskId)).ToListAsync();
-            var courseMates = course.MentorIds.Contains(userId)
-                ? course.CourseMates.Where(t => t.IsAccepted)
-                : course.CourseMates.Where(t => t.StudentId == userId);
+            var isMentor = course.MentorIds.Contains(userId);
+            var courseMates = (isMentor
+                    ? course.CourseMates.Where(t => t.IsAccepted)
+                    : course.CourseMates.Where(t => t.StudentId == userId))
+                .ToArray();
+
+            if (courseMates.Length == 0)
+                return Ok(Array.Empty<StudentSolutionsTableDto>());
+
             var courseGroups = course.Groups;
+            var solutionsQuery = _solutionsRepository.FindAll(t => taskIds.Contains(t.TaskId));
 
-            var context = new StudentsSolutionsTableContext()
+            if (!isMentor)
             {
-                CourseMates = courseMates,
-                Homeworks = course.Homeworks.Where(t => t.Tasks.Any()).ToList(),
-                Solutions = solutions,
-                Groups = courseGroups
-            };
-            var table = SolutionsDomain.GetCourseSolutionsTable(context);
+                var studentGroupIds = courseGroups
+                    .Where(g => g.StudentsIds.Contains(userId))
+                    .Select(g => g.Id)
+                    .ToArray();
 
-            var result = table.Select(x => new StudentSolutionsTableDto
-            {
-                StudentId = x.StudentId,
-                Homeworks = x.Homeworks.Select(h => new StudentSolutionsTableHomeworkDto
+                solutionsQuery = studentGroupIds.Length == 0
+                    ? solutionsQuery.Where(s => s.StudentId == userId)
+                    : solutionsQuery.Where(s => s.StudentId == userId ||
+                                                (s.GroupId != null && studentGroupIds.Contains(s.GroupId.Value)));
+            }
+
+            var solutions = taskIds.Length == 0
+                ? new List<SolutionDto>()
+                : await solutionsQuery.Select(s => new SolutionDto
                 {
-                    Id = h.Id,
-                    Tasks = h.Tasks.Select(t => new StudentSolutionsTableTaskDto
-                    {
-                        Id = t.Id,
-                        Solutions = _mapper.Map<List<SolutionDto>>(t.Solutions)
-                    }).ToList()
-                }).ToList()
-            }).ToList();
+                    Id = s.Id,
+                    GithubUrl = s.GithubUrl,
+                    Comment = s.Comment,
+                    State = s.State,
+                    Rating = s.Rating,
+                    StudentId = s.StudentId,
+                    LecturerId = s.LecturerId,
+                    GroupId = s.GroupId,
+                    TaskId = s.TaskId,
+                    PublicationDate = s.PublicationDate,
+                    IsModified = s.IsModified,
+                    RatingDate = s.RatingDate,
+                    LecturerComment = s.LecturerComment
+                }).ToListAsync();
 
-            return Ok(result);
+            var homeworks = course.Homeworks.Where(t => t.Tasks.Any()).ToList();
+            var table = SolutionsDomain.GetCourseSolutionsTable(courseMates, homeworks, solutions, courseGroups);
+
+            return Ok(table);
         }
 
         [HttpGet("getBenchmarkStat/{courseId}")]
