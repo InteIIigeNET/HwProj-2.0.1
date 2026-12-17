@@ -458,35 +458,52 @@ public class SolutionsController : AggregationController
     [Authorize(Roles = Roles.LecturerOrExpertRole)]
     public async Task<UnratedSolutionPreviews> GetUnratedSolutions(long? taskId)
     {
-        var mentorCourses = await _coursesServiceClient.GetAllUserCourses();
-        var tasks = FilterTasks(mentorCourses, taskId).ToDictionary(t => t.taskId, t => t.data);
+        var courses = await _coursesServiceClient.GetUnratedSolutionsCourses(taskId);
+        var tasks = courses
+            .SelectMany(course => course.Tasks.Select(task => (course, task)))
+            .ToDictionary(item => item.task.Id, item => item);
 
-        var studentsAndTasks = new Dictionary<long, (List<string> studentIds, List<long> taskIds)>();
-        foreach (var value in tasks.Values)
-        {
-            studentsAndTasks.TryAdd(
-                value.course.Id, (
-                    value.course.AcceptedStudents.Select(ast => ast.StudentId).ToList(),
-                    new List<long>()));
-            studentsAndTasks[value.course.Id].taskIds.Add(value.task.Id);
-        }
+        var solutionTasks = courses
+            .Where(course => course.Tasks.Length > 0 && course.AcceptedStudentIds.Length > 0)
+            .Select(course => _solutionsClient.GetAllUnratedSolutionsForTasks(new GetTasksSolutionsModel
+            {
+                TaskIds = course.Tasks.Select(task => task.Id).ToArray(),
+                StudentIds = course.AcceptedStudentIds
+            }))
+            .ToArray();
 
-        var solutions = await GetAllUnratedSolutionsForTasks(studentsAndTasks);
+        var solutions = solutionTasks.Length == 0
+            ? Array.Empty<SolutionPreviewDto>()
+            : (await Task.WhenAll(solutionTasks))
+                .SelectMany(s => s)
+                .OrderBy(s => s.PublicationDate)
+                .ThenBy(s => s.SolutionId)
+                .ThenBy(s => s.TaskId)
+                .ThenBy(s => s.StudentId)
+                .ToArray();
+
+        if (solutions.Length == 0)
+            return new UnratedSolutionPreviews
+            {
+                UnratedSolutions = Array.Empty<SolutionPreviewView>()
+            };
 
         var studentIds = solutions.Select(t => t.StudentId).Distinct().ToArray();
-        var accountsData = await AuthServiceClient.GetAccountsData(studentIds);
+        var accountsData = (await AuthServiceClient.GetAccountsData(studentIds))
+            .Where(account => account != null)
+            .ToArray();
 
         var unratedSolutions = solutions
             .Join(accountsData, s => s.StudentId, s => s.UserId, (solution, account) =>
             {
-                var (course, homeworkTitle, task) = tasks[solution.TaskId];
+                var (course, task) = tasks[solution.TaskId];
                 return new SolutionPreviewView
                 {
                     SolutionId = solution.SolutionId,
                     Student = account,
                     CourseTitle = $"{course.Name} / {course.GroupName}",
                     CourseId = course.Id,
-                    HomeworkTitle = homeworkTitle,
+                    HomeworkTitle = task.HomeworkTitle,
                     TaskTitle = task.Title,
                     TaskId = task.Id,
                     PublicationDate = solution.PublicationDate,
@@ -495,7 +512,7 @@ public class SolutionsController : AggregationController
                     SentAfterDeadline = solution.IsFirstTry && task.DeadlineDate != null &&
                                         solution.PublicationDate > task.DeadlineDate,
                     IsCourseCompleted = course.IsCompleted,
-                    IsTest = task.Tags.Contains(HomeworkTags.Test)
+                    IsTest = task.IsTest
                 };
             })
             .ToArray();
@@ -548,45 +565,6 @@ public class SolutionsController : AggregationController
         var relative = 1.0 - averageDeficit / maxScore;
 
         return Ok(Math.Round(Math.Sqrt(absolute * relative) * 100));
-    }
-
-    private async Task<SolutionPreviewDto[]> GetAllUnratedSolutionsForTasks(
-        Dictionary<long, (List<string> studentIds, List<long> taskIds)> tasksAndStudents)
-    {
-        var solutions = new List<Task<SolutionPreviewDto[]>>();
-
-        foreach (var value in tasksAndStudents.Values)
-            solutions.Add(
-                _solutionsClient.GetAllUnratedSolutionsForTasks(
-                    new GetTasksSolutionsModel
-                    {
-                        TaskIds = value.taskIds.ToArray(),
-                        StudentIds = value.studentIds.ToArray()
-                    }
-                )
-            );
-
-        var allSolutions = await Task.WhenAll(solutions);
-        return allSolutions.SelectMany(s => s).OrderBy(s => s.PublicationDate).ToArray();
-    }
-
-    private static IEnumerable<(long taskId,
-            (CourseDTO course, string homeworkTitle, HomeworkTaskViewModel task) data)>
-        FilterTasks(CourseDTO[] courses, long? taskId)
-    {
-        foreach (var course in courses)
-        foreach (var homework in course.Homeworks)
-        foreach (var task in homework.Tasks)
-        {
-            if (taskId is { } id && task.Id == id)
-            {
-                yield return (task.Id, (course, homework.Title, task));
-                yield break;
-            }
-
-            if (!taskId.HasValue)
-                yield return (task.Id, (course, homework.Title, task));
-        }
     }
 
     private static (string id, string tasks) GetGroupingKey(HomeworkViewModel homework)
