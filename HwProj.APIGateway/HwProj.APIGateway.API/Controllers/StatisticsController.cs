@@ -42,12 +42,16 @@ public class StatisticsController : AggregationController
 
         var lecturers = await AuthServiceClient.GetAccountsData(statistics.Select(s => s.LecturerId).ToArray());
 
-        var result = statistics.Zip(lecturers, (stat, lecturer) => new StatisticsLecturersModel
-        {
-            Lecturer = lecturer,
-            NumberOfCheckedSolutions = stat.NumberOfCheckedSolutions,
-            NumberOfCheckedUniqueSolutions = stat.NumberOfCheckedUniqueSolutions
-        }).ToArray();
+        var result = statistics
+            .Zip(lecturers, (stat, lecturer) => (stat, lecturer))
+            .Where(x => x.lecturer != null)
+            .Select(x => new StatisticsLecturersModel
+            {
+                Lecturer = x.lecturer,
+                NumberOfCheckedSolutions = x.stat.NumberOfCheckedSolutions,
+                NumberOfCheckedUniqueSolutions = x.stat.NumberOfCheckedUniqueSolutions
+            })
+            .ToArray();
 
         return Ok(result);
     }
@@ -66,20 +70,22 @@ public class StatisticsController : AggregationController
         var mentorsToStudents = await _coursesClient.GetMentorsToAssignedStudents(courseId);
         var studentsToMentors = await GetStudentsToMentorsDictionary(mentorsToStudents);
 
-        var result = statistics.Zip(
-            await getStudentsTask,
-            (stats, student) =>
+        var result = statistics
+            .Zip(await getStudentsTask, (stats, student) => (stats, student))
+            .Where(x => x.student != null)
+            .Select(x =>
             {
-                studentsToMentors.TryGetValue(student.UserId, out var reviewers);
+                studentsToMentors.TryGetValue(x.student.UserId, out var reviewers);
                 return new StatisticsCourseMatesModel
                 {
-                    Id = student.UserId,
-                    Name = student.Name,
-                    Surname = student.Surname,
+                    Id = x.student.UserId,
+                    Name = x.student.Name,
+                    Surname = x.student.Surname,
                     Reviewers = reviewers ?? Array.Empty<AccountDataDto>(),
-                    Homeworks = stats.Homeworks
+                    Homeworks = x.stats.Homeworks
                 };
-            }).OrderBy(t => t.Surname).ThenBy(t => t.Name);
+            })
+            .OrderBy(t => t.Surname).ThenBy(t => t.Name);
 
         return Ok(result);
     }
@@ -96,14 +102,17 @@ public class StatisticsController : AggregationController
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var studentsData = await AuthServiceClient.GetAccountsData(studentIds);
 
-        var students = statistics.Zip(studentsData,
-            (stats, student) => new StatisticsCourseMatesModel
+        var students = statistics
+            .Zip(studentsData, (stats, student) => (stats, student))
+            .Where(x => x.student != null)
+            .Select(x => new StatisticsCourseMatesModel
             {
-                Id = student.UserId,
-                Name = student.Name,
-                Surname = student.Surname,
-                Homeworks = stats.Homeworks
-            }).OrderBy(t => t.Surname).ThenBy(t => t.Name);
+                Id = x.student.UserId,
+                Name = x.student.Name,
+                Surname = x.student.Surname,
+                Homeworks = x.stats.Homeworks
+            })
+            .OrderBy(t => t.Surname).ThenBy(t => t.Name);
 
         var statisticsMeasure = await _solutionClient.GetBenchmarkStatistics(courseId);
 
@@ -130,12 +139,14 @@ public class StatisticsController : AggregationController
         var mentorsIds = mentorsToStudents.Select(mts => mts.MentorId).ToArray();
         var mentorsAccountData = await AuthServiceClient.GetAccountsData(mentorsIds);
         var mentorIdToAccountData = mentorsAccountData
+            .Where(accountData => accountData != null)
             .ToDictionary(
                 accountData => accountData.UserId,
                 accountData => accountData
             );
 
         return mentorsToStudents
+            .Where(m => mentorIdToAccountData.ContainsKey(m.MentorId))
             .SelectMany(m =>
                 m.SelectedStudentsIds.Select(studentId =>
                     new
