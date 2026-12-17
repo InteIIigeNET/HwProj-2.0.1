@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using HwProj.Models.CoursesService.ViewModels;
 using HwProj.Models.SolutionsService;
@@ -156,7 +157,7 @@ namespace HwProj.SolutionsService.API.Domains
 
     public class StudentSolutions
     {
-        public string StudentId { get; set; }
-        public Solution[] Solutions { get; set; }
+        public string StudentId { get; set; } = string.Empty;
+        public Solution[] Solutions { get; set; } = Array.Empty<Solution>();
     }
 }
