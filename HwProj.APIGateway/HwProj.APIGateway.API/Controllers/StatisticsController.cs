@@ -102,7 +102,7 @@ public class StatisticsController : AggregationController
 
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
         if (statistics == null) return Forbid();
-        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(course, UserId, statistics);
+        var visibleTaskIds = GradeVisibility.ApplyToStatistics(course, UserId, statistics);
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var studentsData = await AuthServiceClient.GetAccountsData(studentIds);
 
@@ -127,8 +127,8 @@ public class StatisticsController : AggregationController
             },
             StudentStatistics = students.ToArray(),
             Homeworks = course.Homeworks,
-            AverageStudentSolutions = statisticsMeasure.AverageStudentSolutions.Where(s => !hiddenTaskIds.Contains(s.TaskId)).ToArray(),
-            BestStudentSolutions = statisticsMeasure.BestStudentSolutions.Where(s => !hiddenTaskIds.Contains(s.TaskId)).ToArray()
+            AverageStudentSolutions = statisticsMeasure.AverageStudentSolutions.Where(s => visibleTaskIds.Contains(s.TaskId)).ToArray(),
+            BestStudentSolutions = statisticsMeasure.BestStudentSolutions.Where(s => visibleTaskIds.Contains(s.TaskId)).ToArray()
         };
 
         return Ok(result);

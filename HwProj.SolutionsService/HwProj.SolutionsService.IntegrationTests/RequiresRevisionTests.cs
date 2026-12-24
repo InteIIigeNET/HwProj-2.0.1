@@ -94,7 +94,7 @@ namespace HwProj.SolutionsService.IntegrationTests
             Assert.That(solution.State, Is.EqualTo(SolutionState.RequiresRevision));
         }
 
-        [Test, Category("LocalDatabase")]
+        [Test, Category("LocalDatabase"), Explicit("Требуется локальная база SolutionsServiceDB")]
         public async Task RepositoryCanChangeRevisionStateWithoutChangingOtherSolutionData()
         {
             var options = new DbContextOptionsBuilder<SolutionContext>().UseSqlServer(

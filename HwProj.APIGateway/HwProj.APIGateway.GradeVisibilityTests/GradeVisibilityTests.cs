@@ -165,8 +165,12 @@ public class GradeVisibilityTests
             new StudentSolutionsTableTaskDto { Id = 3, Solutions = { first, retry } },
             new StudentSolutionsTableTaskDto { Id = 9, Solutions = { visible } });
         var course = Course(true);
-        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(course, "student", rows);
-        Assert.That(hiddenTaskIds, Is.EquivalentTo(new[] { 3L }));
+        course.Homeworks = new[] { course.Homeworks[0], new HomeworkViewModel
+        {
+            Id = 8, Tasks = { new HomeworkTaskViewModel { Id = 9, MaxRating = 6 } }
+        } };
+        var visibleTaskIds = GradeVisibility.ApplyToStatistics(course, "student", rows);
+        Assert.That(visibleTaskIds, Is.EquivalentTo(new[] { 9L }));
         var hiddenTask = course.Homeworks[0].Tasks[0];
         Assert.That(hiddenTask.MaxRating, Is.Null);
         Assert.That(hiddenTask.Criteria.All(c => c.MaxPoints == null), Is.True);
@@ -218,9 +222,11 @@ public class GradeVisibilityTests
 
     [TestCase("student", true)]
     [TestCase("mentor", false)]
-    public async Task StatisticsAndChartsApplyTheSamePrivacyRule(string viewer, bool hidden)
+    [TestCase("student", true, true)]
+    public async Task StatisticsAndChartsApplyTheSamePrivacyRule(string viewer, bool hidden, bool taskFilteredOut = false)
     {
         var course = Course(true);
+        if (taskFilteredOut) course.Homeworks[0].Tasks.Clear();
         var courses = new Mock<ICoursesServiceClient>();
         courses.Setup(c => c.GetCourseById(1)).ReturnsAsync(course);
         courses.Setup(c => c.GetMentorsToAssignedStudents(1)).ReturnsAsync(Array.Empty<MentorToAssignedStudentsDTO>());
@@ -251,7 +257,8 @@ public class GradeVisibilityTests
             .GetProperty("tasks")[0].GetProperty("solutions")[0];
         Assert.That(attempt.TryGetProperty("isRatingHidden", out _), Is.False);
         Assert.That(attempt.GetProperty("rating").GetRawText(), Is.EqualTo(hidden ? "null" : "8"));
-        Assert.That(chart.Homeworks[0].Tasks[0].MaxRating, Is.EqualTo(hidden ? null : (int?)10));
+        if (taskFilteredOut) Assert.That(chart.Homeworks[0].Tasks, Is.Empty);
+        else Assert.That(chart.Homeworks[0].Tasks[0].MaxRating, Is.EqualTo(hidden ? null : (int?)10));
     }
 
     [TestCase("student", 7, true)]

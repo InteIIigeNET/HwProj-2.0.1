@@ -58,24 +58,23 @@ public static class GradeVisibility
     private static SolutionState HiddenState(SolutionState state) =>
         state == SolutionState.Final ? SolutionState.Rated : state;
 
-    /// <summary>Скрывает максимумы и баллы всех попыток. Для графиков возвращает ID скрытых задач.</summary>
+    /// <summary>Скрывает баллы всех попыток и возвращает задачи, доступные для числовых графиков.</summary>
     public static IReadOnlySet<long> ApplyToStatistics(CourseDTO course, string? viewerId,
         IEnumerable<StudentSolutionsTableDto> statistics)
     {
-        var hiddenTaskIds = new HashSet<long>();
-        foreach (var task in HiddenTasks(course, viewerId))
-        {
-            HideMaxRating(task);
-            hiddenTaskIds.Add(task.Id);
-        }
-        if (hiddenTaskIds.Count == 0) return hiddenTaskIds;
+        HideMaxRatings(HiddenTasks(course, viewerId));
+        // Курс и статистика загружаются отдельно. Не показываем баллы задач, отсутствующих в курсе.
+        var visibleTaskIds = course.Homeworks.SelectMany(h => h.Tasks)
+            .Where(task => task.MaxRating.HasValue)
+            .Select(task => task.Id)
+            .ToHashSet();
 
         var tasks = statistics.SelectMany(s => s.Homeworks).SelectMany(h => h.Tasks);
         foreach (var task in tasks)
         {
-            if (!hiddenTaskIds.Contains(task.Id)) continue;
+            if (visibleTaskIds.Contains(task.Id)) continue;
             foreach (var solution in task.Solutions) HideRating(solution);
         }
-        return hiddenTaskIds;
+        return visibleTaskIds;
     }
 }
