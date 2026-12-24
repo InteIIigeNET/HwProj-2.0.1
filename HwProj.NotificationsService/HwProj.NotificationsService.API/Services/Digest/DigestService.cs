@@ -171,17 +171,21 @@ namespace HwProj.NotificationsService.API.Services.Digest
             CancellationToken cancellationToken = default)
         {
             // Скрытие могли включить между оцениванием и отправкой сводки.
-            foreach (var ratings in items.Where(i => i.Kind == DigestItemKind.SolutionRated && i.Rating.HasValue)
-                         .GroupBy(i => i.CourseId))
+            var ratingsByCourse = items
+                .Where(i => i.Kind == DigestItemKind.SolutionRated && i.Rating.HasValue)
+                .GroupBy(i => i.CourseId);
+            foreach (var ratings in ratingsByCourse)
             {
                 var course = await GetCourseForDigestAsync(ratings.Key, recipientId, cancellationToken);
-                if (course?.MentorIds?.Contains(recipientId) == true) continue;
-
-                var visibleTasks = course?.Homeworks?
-                    .Where(h => h.Tags != null && !h.Tags.Contains(HomeworkTags.HideRatings))
-                    .SelectMany(h => h.Tasks).Select(t => t.Id).ToHashSet();
+                var isMentor = course?.MentorIds?.Contains(recipientId) == true;
+                var visibleTaskIds = course?.Homeworks?
+                    .Where(h => h?.Tasks != null && (isMentor || h.Tags?.Contains(HomeworkTags.HideRatings) == false))
+                    .SelectMany(h => h.Tasks)
+                    .Where(t => t != null)
+                    .Select(t => t.Id)
+                    .ToHashSet();
                 foreach (var item in ratings)
-                    if (!item.TaskId.HasValue || visibleTasks?.Contains(item.TaskId.Value) != true)
+                    if (!item.TaskId.HasValue || visibleTaskIds?.Contains(item.TaskId.Value) != true)
                         item.HideRating();
             }
         }

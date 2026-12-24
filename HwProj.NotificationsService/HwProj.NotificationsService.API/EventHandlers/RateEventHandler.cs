@@ -35,13 +35,13 @@ namespace HwProj.NotificationsService.API.EventHandlers
                 CourseName = @event.CourseName,
                 TaskId = @event.Task.Id,
                 TaskTitle = @event.Task.Title,
-                Rating = @event.Solution.Rating ?? 0,
+                Rating = @event.Solution.Rating,
                 MaxRating = @event.Task.MaxRating,
                 PreviousRating = @event.PreviousRating,
                 State = @event.Solution.State,
                 Comment = @event.Solution.LecturerComment
             };
-            if (@event.Task.Tags?.Contains(HomeworkTags.HideRatings) == true)
+            if (item.Rating == null || @event.Task.Tags == null || @event.Task.Tags.Contains(HomeworkTags.HideRatings))
                 item.HideRating();
 
             var comment = LecturerComment.Parse(item.Comment);
@@ -56,12 +56,14 @@ namespace HwProj.NotificationsService.API.EventHandlers
                 .WithText(isUpdate
                     ? $"Преподаватель обновил проверку вашего решения задачи {taskLink}."
                     : $"Преподаватель проверил ваше решение задачи {taskLink}.");
-            if (item.Rating == null)
-                message.WithDetail("Статус", item.ReviewLabel());
+            if (item.Rating is { } rating)
+            {
+                message.WithDetail("Оценка", NotificationHtml.Bold($"{rating} / {item.MaxRating}"));
+                if (item.PreviousRating is { } previous && previous != rating)
+                    message.WithDetail("Было", NotificationHtml.Encode($"{previous} / {item.MaxRating}"));
+            }
             else
-                message.WithDetail("Оценка", NotificationHtml.Bold($"{item.Rating} / {item.MaxRating}"));
-            if (item.PreviousRating is { } previous && previous != item.Rating)
-                message.WithDetail("Было", NotificationHtml.Encode($"{previous} / {item.MaxRating}"));
+                message.WithDetail("Статус", item.ReviewLabel());
 
             message
                 .WithBreakdown("Критерии оценивания", comment.Criteria)

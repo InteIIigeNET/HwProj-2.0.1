@@ -1,7 +1,7 @@
 import * as React from "react";
 import {FC} from "react";
 import {useNavigate} from "react-router-dom";
-import {SolutionDto, SolutionState} from "api";
+import {SolutionDto} from "api";
 import {Box, Chip, Stack, TableCell, Tooltip} from "@mui/material";
 import StudentStatsUtils from "../../services/StudentStatsUtils";
 import Utils from "../../services/Utils";
@@ -28,7 +28,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
 
     const cellState = StudentStatsUtils.calculateLastRatedSolutionInfo(solutions!, taskMaxRating, disabled, isDeferred)
 
-    const {ratedSolutionsCount, solutionsDescription, reviewSymbol} = cellState;
+    const {ratedSolutionsCount, solutionsDescription, review} = cellState;
 
     const tooltipTitle = ratedSolutionsCount === 0
         ? solutionsDescription
@@ -36,7 +36,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
         + (props.isBestSolution ? "\n Первое решение с лучшей оценкой" : "")
         + `\n\n${Utils.pluralizeHelper(["Проверена", "Проверены", "Проверено"], ratedSolutionsCount)} ${ratedSolutionsCount} ${Utils.pluralizeHelper(["попытка", "попытки", "попыток"], ratedSolutionsCount)}`;
 
-    const result = reviewSymbol ?? (cellState.lastRatedSolution === undefined
+    const result = review?.symbol ?? (cellState.lastRatedSolution === undefined
         ? ""
         : <Stack direction="row" spacing={0.3} justifyContent={"center"} alignItems={"center"}>
             <Box component={"span"} sx={{fontVariantNumeric: "tabular-nums"}}>
@@ -85,11 +85,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
                     p: 0,
                     minWidth: 76,
                     backgroundColor: cellState.color,
-                    ...(isClickable && reviewSymbol
-                        && cellState.lastSolution.state !== SolutionState.NUMBER_0 && {
-                            color: "#ffffff",
-                            fontWeight: 700,
-                        }),
+                    ...review?.symbolSx,
                     borderLeft: `1px solid ${props.borderLeftColor || "#eceef3"}`,
                     borderBottom: "1px solid #eceef3",
                     cursor: isClickable ? "pointer" : "default",

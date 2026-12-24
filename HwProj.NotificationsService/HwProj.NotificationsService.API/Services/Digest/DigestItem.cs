@@ -46,13 +46,6 @@ namespace HwProj.NotificationsService.API.Services.Digest
 
         public SolutionState? State { get; set; }
 
-        // Только для чтения сводок, сохранённых до перехода на SolutionState.
-        [JsonInclude, JsonPropertyName("RequiresRevision")]
-        private bool LegacyRevision
-        {
-            set { if (value) State ??= SolutionState.RequiresRevision; }
-        }
-
         public string ReviewLabel() =>
             State == SolutionState.RequiresRevision ? "Требуется исправить" : "Проверено";
 

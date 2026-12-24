@@ -7,7 +7,7 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import RadioButtonUncheckedRoundedIcon from "@mui/icons-material/RadioButtonUncheckedRounded";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
-import {SolutionState, TaskDeadlineView} from "@/api";
+import {TaskDeadlineView} from "@/api";
 import StudentStatsUtils from "../../services/StudentStatsUtils";
 import {CourseTile} from "../Common/CourseTile";
 import {isTestWork} from "../Common/HomeworkTags";
@@ -121,11 +121,11 @@ const getTaskStatus = (view: TaskDeadlineView) => {
             color: "info.main",
         }
     if (maxRating == null || rating == null) {
-        const requiresRevision = solutionState === SolutionState.NUMBER_3
+        const review = StudentStatsUtils.getReviewStatus(solutionState)
         return {
-            title: StudentStatsUtils.reviewLabel(solutionState),
-            icon: requiresRevision ? <ReplayRoundedIcon/> : <CheckCircleRoundedIcon/>,
-            color: requiresRevision ? "error.main" : "success.main",
+            title: review.label,
+            icon: review.tone === "error" ? <ReplayRoundedIcon/> : <CheckCircleRoundedIcon/>,
+            color: `${review.tone}.main`,
         }
     }
     return {

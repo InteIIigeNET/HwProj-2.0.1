@@ -396,7 +396,7 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
             const {
                 lastSolution,
                 lastRatedSolution,
-                reviewSymbol,
+                review,
                 color,
                 solutionsDescription
             } = StudentStatsUtils.calculateLastRatedSolutionInfo(solutions!, task.maxRating!)
@@ -404,17 +404,14 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
                 <Tooltip arrow disableInteractive enterDelay={1000}
                          title={<span style={{whiteSpace: 'pre-line'}}>{solutionsDescription}</span>}>
                     <Chip size={"small"}
-                          label={reviewSymbol ?? lastRatedSolution?.rating ?? "?"}
-                          aria-label={reviewSymbol ? solutionsDescription : undefined}
+                          label={review?.symbol ?? lastRatedSolution?.rating ?? "?"}
+                          aria-label={review?.label}
                           sx={{
                               backgroundColor: color,
                               height: 22,
                               minWidth: 30,
                               fontWeight: 500,
-                              ...(reviewSymbol && lastSolution.state !== SolutionState.NUMBER_0 && {
-                                  color: "#ffffff",
-                                  fontWeight: 700,
-                              }),
+                              ...review?.symbolSx,
                               "& .MuiChip-label": {px: 0.75},
                           }}/>
                 </Tooltip>

@@ -1,5 +1,5 @@
 import React, {FC, ReactNode, useState} from 'react';
-import {SolutionState, TaskDeadlineDto, TaskDeadlineView} from "../../api";
+import {TaskDeadlineDto, TaskDeadlineView} from "../../api";
 import StudentStatsUtils from "../../services/StudentStatsUtils";
 import {NavLink} from "react-router-dom";
 import {
@@ -67,8 +67,10 @@ const renderBadge = ({solutionState, rating, maxRating}: TaskDeadlineView) => {
     if (solutionState === 0) //POSTED
         return <Chip color="info" size={"small"} label={"Ожидает проверки"}/>
 
-    if (maxRating == null || rating == null) return <Chip size="small" color={solutionState === SolutionState.NUMBER_3 ? "error" : "success"}
-        label={StudentStatsUtils.reviewLabel(solutionState)}/>
+    if (maxRating == null || rating == null) {
+        const review = StudentStatsUtils.getReviewStatus(solutionState)
+        return <Chip size="small" color={review.tone} label={review.label}/>
+    }
 
     const color = colorBetween(0xff0000, 0x2cba00, Math.min(rating, maxRating) / maxRating * 100)
     return <Chip

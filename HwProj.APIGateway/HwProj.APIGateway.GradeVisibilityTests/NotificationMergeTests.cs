@@ -49,8 +49,9 @@ public class NotificationMergeTests
     [TestCase(true, "student", true, true)]
     [TestCase(false, "student", false, true)]
     [TestCase(false, "student", true, true, true)]
+    [TestCase(false, "mentor", true, true, false, 4)]
     public async Task DigestRechecksVisibilityAfterNotificationWasCreated(bool hide, string recipient, bool expectedHidden,
-        bool scheduled = false, bool unavailable = false)
+        bool scheduled = false, bool unavailable = false, int courseTaskId = 3)
     {
         var original = new DigestItem
         {
@@ -66,11 +67,15 @@ public class NotificationMergeTests
         var course = new CourseDTO
         {
             Id = 1, MentorIds = new[] { "mentor" }, CourseMates = Array.Empty<CourseMateViewModel>(),
-            Homeworks = new[] { new HomeworkViewModel
+            Homeworks = new[]
             {
-                Tags = hide ? new List<string> { HomeworkTags.HideRatings } : new List<string>(),
-                Tasks = new List<HomeworkTaskViewModel> { new HomeworkTaskViewModel { Id = 3 } }
-            } }
+                new HomeworkViewModel { Tasks = null },
+                new HomeworkViewModel
+                {
+                    Tags = hide ? new List<string> { HomeworkTags.HideRatings } : new List<string>(),
+                    Tasks = { new HomeworkTaskViewModel { Id = courseTaskId } }
+                }
+            }
         };
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new CourseResponse
@@ -119,25 +124,7 @@ public class NotificationMergeTests
         }
     }
 
-    [Test]
-    public void PendingDigestFromPreviousVersionPreservesRevisionStatus()
-    {
-        var item = DigestItem.FromNotification(new Notification
-        {
-            DigestKind = DigestItemKind.SolutionRated,
-            DigestData = "{\"TaskId\":3,\"IsRatingHidden\":true,\"RequiresRevision\":true}"
-        });
-        Assert.That(item.ReviewLabel(), Is.EqualTo("Требуется исправить"));
-        Assert.That(item.Serialize(), Does.Not.Contain("RequiresRevision").And.Not.Contain("IsRatingHidden"));
-    }
-
-    [TestCase(true, false, null)]
-    [TestCase(true, true, null)]
-    [TestCase(false, false, null)]
-    [TestCase(true, false, 5)]
-    [TestCase(true, true, 5)]
-    [TestCase(false, false, 5)]
-    public async Task RedesignedNotificationAndDigestRespectHiddenScores(bool hidden, bool revision, int? previous)
+    private static async Task<Notification> SaveRatingNotification(string[] tags, SolutionState state, int? rating, int? previous)
     {
         Notification saved = null;
         var repository = new Mock<INotificationsRepository>();
@@ -147,17 +134,55 @@ public class NotificationMergeTests
         await handler.HandleAsync(new RateEvent(
             new HomeworkTaskViewModel
             {
-                Id = 3, Title = "Task", MaxRating = 10,
-                Tags = hidden ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>()
+                Id = 3, Title = "Task", MaxRating = 10, Tags = tags
             },
             new SolutionViewModel
             {
-                StudentId = "student", Rating = 7,
-                State = revision ? SolutionState.RequiresRevision : SolutionState.Rated,
+                StudentId = "student", Rating = rating, State = state,
                 LecturerComment = "Improve naming\n| Критерий оценивания | Баллы |\n| --- | --- |\n| Code | 7 |"
             }, 1, "Course", previous));
 
         Assert.That(saved, Is.Not.Null);
+        return saved;
+    }
+
+    [TestCase(null, true)]
+    [TestCase(7, false)]
+    public async Task MissingRatingOrTagsLeavesOnlyStatusAndComment(int? rating, bool hasTags)
+    {
+        var saved = await SaveRatingNotification(hasTags ? Array.Empty<string>() : null, SolutionState.Rated, rating, 5);
+        Assert.That(saved.Body, Does.Contain("Проверено").And.Contain("Improve naming"));
+        Assert.That(saved.Body, Does.Not.Contain("/ 10").And.Not.Contain("Code"));
+        Assert.That(saved.DigestData, Does.Not.Contain("Rating").And.Not.Contain("Code"));
+    }
+
+    [TestCase(0, false, SolutionState.Rated, "0 / 10")]
+    [TestCase(10, true, SolutionState.Final, "Проверено")]
+    public async Task DigestDistinguishesVisibleZeroFromHiddenMaximum(int rating, bool hidden, SolutionState state,
+        string expectedBadge)
+    {
+        var tags = hidden ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>();
+        var saved = await SaveRatingNotification(tags, state, rating, null);
+        var item = DigestItem.FromNotification(saved);
+        Assert.That(item.State, Is.EqualTo(SolutionState.Rated));
+        Assert.That(item.Rating, Is.EqualTo(hidden ? null : (int?)rating));
+        Assert.That(saved.Body, Does.Contain(expectedBadge));
+        var entry = DigestBuilder.Build(new[] { item }, DateTime.UtcNow, "https://example.test")
+            .Sections.Single().Groups.Single().Entries.Single();
+        Assert.That(entry.Badge, Is.EqualTo(expectedBadge));
+    }
+
+    [TestCase(true, false, null)]
+    [TestCase(true, true, null)]
+    [TestCase(false, false, null)]
+    [TestCase(true, false, 5)]
+    [TestCase(true, true, 5)]
+    [TestCase(false, false, 5)]
+    public async Task NotificationAndDigestRespectHiddenScores(bool hidden, bool revision, int? previous)
+    {
+        var tags = hidden ? new[] { HomeworkTags.HideRatings } : Array.Empty<string>();
+        var state = revision ? SolutionState.RequiresRevision : SolutionState.Rated;
+        var saved = await SaveRatingNotification(tags, state, 7, previous);
         Assert.That(saved.Body.Contains("7 / 10"), Is.EqualTo(!hidden));
         Assert.That(saved.Body.Contains("5 / 10"), Is.EqualTo(!hidden && previous.HasValue));
         Assert.That(saved.Body.Contains("Improve naming"), Is.True);
@@ -165,7 +190,7 @@ public class NotificationMergeTests
         Assert.That(item.Rating, Is.EqualTo(hidden ? null : (int?)7));
         Assert.That(item.PreviousRating, Is.EqualTo(hidden ? null : previous));
         Assert.That(item.MaxRating, Is.EqualTo(hidden ? null : (int?)10));
-        Assert.That(item.State, Is.EqualTo(revision ? SolutionState.RequiresRevision : SolutionState.Rated));
+        Assert.That(item.State, Is.EqualTo(state));
         Assert.That(saved.DigestData, Does.Not.Contain("IsRatingHidden").And.Not.Contain("RequiresRevision"));
         Assert.That(item.Comment.Contains("| Code | 7 |"), Is.EqualTo(!hidden));
         var entry = DigestBuilder.Build(new[] { item }, DateTime.UtcNow, "https://example.test")

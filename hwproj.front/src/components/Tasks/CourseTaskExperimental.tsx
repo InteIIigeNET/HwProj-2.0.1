@@ -835,7 +835,11 @@ const CourseTaskExperimental: FC<{
                                 <Chip
                                     size={"small"}
                                     icon={<StarRoundedIcon />}
-                                    label={!isCourseMentor && hasHiddenRatings(task) ? "Баллы скрыты" : !isCourseMentor && props.isStudentAccepted ? (props.rating ?? 0) + " / " + task.maxRating : task.maxRating}
+                                    label={!isCourseMentor && hasHiddenRatings(task)
+                                        ? "Баллы скрыты"
+                                        : !isCourseMentor && props.isStudentAccepted
+                                            ? `${props.rating ?? 0} / ${task.maxRating}`
+                                            : task.maxRating}
                                     sx={accentChipSx} />
                             </Tooltip>
 

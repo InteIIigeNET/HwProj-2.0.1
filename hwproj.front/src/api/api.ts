@@ -1735,15 +1735,6 @@ export interface PostTaskViewModel {
 /**
  *
  * @export
- * @interface ProblemDetails
- */
-export interface ProblemDetails {
-    [key: string]: any;
-
-}
-/**
- *
- * @export
  * @interface ProgramModel
  */
 export interface ProgramModel {
