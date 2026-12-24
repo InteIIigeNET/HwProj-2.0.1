@@ -293,9 +293,10 @@ namespace HwProj.SolutionsService.API.Services
         {
             var groupSolutions = _solutionsRepository.FindAll(s =>
                 taskIds.Contains(s.TaskId) && s.GroupId != null && groupIds.Contains(s.GroupId.Value));
+            var groupPool = _solutionsRepository.FindAll(s => s.GroupId != null);
 
             return await groupSolutions
-                .Where(s => !groupSolutions.Any(next =>
+                .Where(s => !groupPool.Any(next =>
                     next.TaskId == s.TaskId &&
                     next.GroupId == s.GroupId &&
                     (next.PublicationDate > s.PublicationDate ||
@@ -307,7 +308,7 @@ namespace HwProj.SolutionsService.API.Services
                     SolutionId = s.Id,
                     State = s.State,
                     PublicationDate = s.PublicationDate,
-                    HasNonPosted = groupSolutions.Any(previous =>
+                    HasNonPosted = groupPool.Any(previous =>
                         previous.TaskId == s.TaskId &&
                         previous.GroupId == s.GroupId &&
                         previous.State != SolutionState.Posted)
@@ -319,9 +320,10 @@ namespace HwProj.SolutionsService.API.Services
         {
             var individualSolutions = _solutionsRepository.FindAll(s =>
                 taskIds.Contains(s.TaskId) && studentIds.Contains(s.StudentId) && s.GroupId == null);
+            var individualPool = _solutionsRepository.FindAll(s => s.GroupId == null);
 
             return await individualSolutions
-                .Where(s => !individualSolutions.Any(next =>
+                .Where(s => !individualPool.Any(next =>
                     next.TaskId == s.TaskId &&
                     next.StudentId == s.StudentId &&
                     (next.PublicationDate > s.PublicationDate ||
@@ -334,7 +336,7 @@ namespace HwProj.SolutionsService.API.Services
                     SolutionId = s.Id,
                     State = s.State,
                     PublicationDate = s.PublicationDate,
-                    HasNonPosted = individualSolutions.Any(previous =>
+                    HasNonPosted = individualPool.Any(previous =>
                         previous.TaskId == s.TaskId &&
                         previous.StudentId == s.StudentId &&
                         previous.State != SolutionState.Posted)
@@ -410,14 +412,25 @@ namespace HwProj.SolutionsService.API.Services
             return lastSolution;
         }
 
-        private static async Task<SolutionPreviewDto[]> GetUnratedSolutionsWithoutGroups(IQueryable<Solution> getSolutionsQuery)
+        private async Task<SolutionPreviewDto[]> GetUnratedSolutionsWithoutGroups(
+            IQueryable<Solution> individualSolutions)
         {
-            return await getSolutionsQuery
-                .Where(s => !getSolutionsQuery.Any(previous =>
-                    previous.TaskId == s.TaskId &&
-                    previous.StudentId == s.StudentId &&
-                    (previous.PublicationDate > s.PublicationDate ||
-                     previous.PublicationDate == s.PublicationDate && previous.Id > s.Id)))
+            var nonPostedPairs = await individualSolutions
+                .Where(s => s.State != SolutionState.Posted)
+                .Select(s => new { s.TaskId, s.StudentId })
+                .Distinct()
+                .ToArrayAsync();
+
+            var nonPostedPairsSet = new HashSet<(long TaskId, string StudentId)>(
+                nonPostedPairs.Select(p => (p.TaskId, p.StudentId)));
+
+            var individualPool = _solutionsRepository.FindAll(s => s.GroupId == null);
+            var previews = await individualSolutions
+                .Where(s => !individualPool.Any(next =>
+                    next.TaskId == s.TaskId &&
+                    next.StudentId == s.StudentId &&
+                    (next.PublicationDate > s.PublicationDate ||
+                     next.PublicationDate == s.PublicationDate && next.Id > s.Id)))
                 .Where(s => s.State == SolutionState.Posted)
                 .Select(s => new SolutionPreviewDto
                 {
@@ -426,14 +439,18 @@ namespace HwProj.SolutionsService.API.Services
                     TaskId = s.TaskId,
                     GroupId = s.GroupId,
                     PublicationDate = s.PublicationDate,
-                    IsFirstTry = !getSolutionsQuery.Any(previous =>
-                        previous.TaskId == s.TaskId &&
-                        previous.StudentId == s.StudentId &&
-                        previous.State != SolutionState.Posted)
+                    IsFirstTry = false
                 })
                 .OrderBy(s => s.PublicationDate)
                 .ThenBy(s => s.SolutionId)
                 .ToArrayAsync();
+
+            foreach (var preview in previews)
+            {
+                preview.IsFirstTry = !nonPostedPairsSet.Contains((preview.TaskId, preview.StudentId));
+            }
+
+            return previews;
         }
 
         public async Task<TaskSolutionsStats[]> GetTaskSolutionsStats(GetTasksSolutionsModel tasksSolutionsModel)
