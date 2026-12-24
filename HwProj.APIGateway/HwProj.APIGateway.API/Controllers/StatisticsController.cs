@@ -60,10 +60,10 @@ public class StatisticsController : AggregationController
     {
         var course = await _coursesClient.GetCourseById(courseId);
         if (course == null) return Forbid();
-        if (!course.MentorIds.Contains(UserId) && !course.AcceptedStudents.Any(s => s.StudentId == UserId)) return Forbid();
+        if (!CanViewStatistics(course)) return Forbid();
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
         if (statistics == null) return Forbid();
-        GradeVisibility.ApplyToStatistics(statistics, GradeVisibility.HiddenTasks(course, UserId));
+        GradeVisibility.ApplyToStatistics(course, UserId, statistics);
 
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var getStudentsTask = AuthServiceClient.GetAccountsData(studentIds);
@@ -98,12 +98,11 @@ public class StatisticsController : AggregationController
         var course = await _coursesClient.GetCourseById(courseId);
         if (course == null)
             return Forbid();
-        if (!course.MentorIds.Contains(UserId) && !course.AcceptedStudents.Any(s => s.StudentId == UserId)) return Forbid();
+        if (!CanViewStatistics(course)) return Forbid();
 
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
-        var hiddenTasks = GradeVisibility.HiddenTasks(course, UserId).ToArray();
-        GradeVisibility.HideMaxRatings(hiddenTasks);
-        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(statistics, hiddenTasks);
+        if (statistics == null) return Forbid();
+        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(course, UserId, statistics);
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var studentsData = await AuthServiceClient.GetAccountsData(studentIds);
 
@@ -134,6 +133,9 @@ public class StatisticsController : AggregationController
 
         return Ok(result);
     }
+
+    private bool CanViewStatistics(CourseDTO course) =>
+        course.MentorIds.Contains(UserId) || course.AcceptedStudents.Any(s => s.StudentId == UserId);
 
     private async Task<Dictionary<string, AccountDataDto[]>> GetStudentsToMentorsDictionary(
         MentorToAssignedStudentsDTO[] mentorsToStudents)

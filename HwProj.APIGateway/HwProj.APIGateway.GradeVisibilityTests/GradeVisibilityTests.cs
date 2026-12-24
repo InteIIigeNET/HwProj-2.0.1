@@ -164,8 +164,12 @@ public class GradeVisibilityTests
         var rows = Statistics(
             new StudentSolutionsTableTaskDto { Id = 3, Solutions = { first, retry } },
             new StudentSolutionsTableTaskDto { Id = 9, Solutions = { visible } });
-        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(rows, GradeVisibility.HiddenTasks(Course(true), "student"));
+        var course = Course(true);
+        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(course, "student", rows);
         Assert.That(hiddenTaskIds, Is.EquivalentTo(new[] { 3L }));
+        var hiddenTask = course.Homeworks[0].Tasks[0];
+        Assert.That(hiddenTask.MaxRating, Is.Null);
+        Assert.That(hiddenTask.Criteria.All(c => c.MaxPoints == null), Is.True);
         Assert.That(first.Rating, Is.Null);
         Assert.That(first.State, Is.EqualTo(SolutionState.RequiresRevision));
         Assert.That(retry.Rating, Is.Null);
@@ -197,6 +201,19 @@ public class GradeVisibilityTests
         var task = json.GetProperty("taskSolutions")[0].GetProperty("homeworkSolutions")[0].GetProperty("studentSolutions")[0];
         Assert.That(task.GetProperty("maxRating").GetRawText(), Is.EqualTo(hidden ? "null" : "10"));
         Assert.That(task.GetProperty("solutions")[0].GetProperty("rating").GetRawText(), Is.EqualTo(hidden ? "null" : "0"));
+    }
+
+    [Test]
+    public async Task MissingStudentStatisticsReturnNotFound()
+    {
+        var courses = new Mock<ICoursesServiceClient>();
+        courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(Course(true));
+        var solutions = new Mock<ISolutionsServiceClient>();
+        solutions.Setup(s => s.GetCourseStatistics(1, "student")).ReturnsAsync(Array.Empty<StudentSolutionsTableDto>());
+        var controller = new SolutionsController(solutions.Object, Mock.Of<IAuthServiceClient>(), courses.Object)
+            { ControllerContext = Viewer("student") };
+
+        Assert.That(await controller.GetStudentSolution(3, "student"), Is.TypeOf<NotFoundResult>());
     }
 
     [TestCase("student", true)]
@@ -237,9 +254,11 @@ public class GradeVisibilityTests
         Assert.That(chart.Homeworks[0].Tasks[0].MaxRating, Is.EqualTo(hidden ? null : (int?)10));
     }
 
-    [TestCase("student", true)]
-    [TestCase("mentor", false)]
-    public async Task AchievementDoesNotDiscloseTheHiddenScore(string viewer, bool hidden)
+    [TestCase("student", 7, true)]
+    [TestCase("mentor", 7, false)]
+    [TestCase("mentor", 0, false)]
+    [TestCase("mentor", null, true)]
+    public async Task AchievementRequiresVisibleScore(string viewer, int? rating, bool hidden)
     {
         var courses = new Mock<ICoursesServiceClient>();
         courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(Course(true));
@@ -248,7 +267,7 @@ public class GradeVisibilityTests
         {
             StudentId = "student", Solutions = new[] { new SolutionDto
             {
-                Id = 4, TaskId = 3, StudentId = "student", Rating = 7, State = SolutionState.Rated
+                Id = 4, TaskId = 3, StudentId = "student", Rating = rating, State = SolutionState.Rated
             } }
         } });
         var controller = new SolutionsController(solutions.Object, Mock.Of<IAuthServiceClient>(), courses.Object)
@@ -345,13 +364,16 @@ public class GradeVisibilityTests
         Assert.That(note.Body.Contains("| Код | 7 |"), Is.EqualTo(!hidden));
     }
 
-    [TestCase("student", false)]
-    [TestCase("mentor", false)]
-    [TestCase("other-course-teacher", true)]
-    public async Task DirectSolutionEndpointCannotBypassPolicy(string viewer, bool forbidden)
+    [TestCase("student", false, false)]
+    [TestCase("mentor", false, false)]
+    [TestCase("other-course-teacher", true, false)]
+    [TestCase("student", false, true)]
+    public async Task DirectSolutionEndpointCannotBypassPolicy(string viewer, bool forbidden, bool taskFilteredOut)
     {
+        var course = Course(true);
+        if (taskFilteredOut) course.Homeworks = Array.Empty<HomeworkViewModel>();
         var courses = new Mock<ICoursesServiceClient>();
-        courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(Course(true));
+        courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(course);
         var solutions = new Mock<ISolutionsServiceClient>();
         solutions.Setup(c => c.GetSolutionById(4)).ReturnsAsync(new SolutionDto
         {
@@ -359,10 +381,7 @@ public class GradeVisibilityTests
         });
         var controller = new SolutionsController(solutions.Object, Mock.Of<IAuthServiceClient>(), courses.Object)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("_id", viewer) }, "test"))
-            } }
+            ControllerContext = Viewer(viewer)
         };
         var result = await controller.GetSolutionById(4);
         if (forbidden) Assert.That(result, Is.TypeOf<ForbidResult>());

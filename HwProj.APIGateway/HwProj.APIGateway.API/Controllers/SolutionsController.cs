@@ -66,12 +66,15 @@ public class SolutionsController : AggregationController
 
         var courseMate = course.AcceptedStudents.FirstOrDefault(t => t.StudentId == studentId);
         if (courseMate == null) return NotFound();
-        if (!course.MentorIds.Contains(UserId) && studentId != UserId) return Forbid();
+        var viewerId = UserId;
+        if (viewerId == null || (studentId != viewerId && !course.MentorIds.Contains(viewerId))) return Forbid();
 
-        var statistics = await _solutionsClient.GetCourseStatistics(course.Id, UserId);
-        var hiddenTaskIds = GradeVisibility.ApplyToStatistics(statistics, GradeVisibility.HiddenTasks(course, UserId));
-        var studentSolutions = statistics.Single(s => s.StudentId == studentId).Homeworks
-            .ToDictionary(x => x.Id);
+        var statistics = await _solutionsClient.GetCourseStatistics(course.Id, viewerId);
+        if (statistics == null) return Forbid();
+        var student = statistics.SingleOrDefault(s => s.StudentId == studentId);
+        if (student == null) return NotFound();
+        GradeVisibility.ApplyToStatistics(course, viewerId, statistics);
+        var studentSolutions = student.Homeworks.ToDictionary(x => x.Id);
 
         var homeworks = course.Homeworks
             .Where(t => t.Tasks.Any())
@@ -127,7 +130,7 @@ public class SolutionsController : AggregationController
                                     var task = tasks[t.Id];
                                     return new UserTaskSolutions2
                                     {
-                                        MaxRating = hiddenTaskIds.Contains(task.Id) ? null : task.MaxRating,
+                                        MaxRating = task.MaxRating,
                                         Title = task.Title,
                                         Tags = task.Tags,
                                         TaskId = task.Id.ToString(),
@@ -543,12 +546,11 @@ public class SolutionsController : AggregationController
         if (lastRatedSolutions.Any(x => x!.GroupId != null))
             lastRatedSolutions = lastRatedSolutions.DistinctBy(t => t!.Id).ToArray();
 
-        var score = solution.Rating.GetValueOrDefault();
         var maximum = course.Homeworks.SelectMany(x => x.Tasks).First(x => x.Id == taskId).MaxRating;
-        if (maximum is not int maxScore || maxScore <= 0) return Ok(null);
+        if (solution.Rating is not int score || maximum is not int maxScore || maxScore <= 0) return Ok(null);
         var otherScores = lastRatedSolutions
             .Where(x => x!.Id != solutionId)
-            .Select(x => x!.Rating.GetValueOrDefault())
+            .Select(x => x!.Rating).OfType<int>()
             .ToArray();
         
         var absolute = (double)score / maxScore;

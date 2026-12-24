@@ -27,7 +27,7 @@ public class TasksController(ICoursesServiceClient coursesClient) : ControllerBa
         {
             var course = await coursesClient.GetCourseByTask(taskId);
             if (course?.MentorIds.Contains(User.FindFirst("_id")?.Value) != true)
-                GradeVisibility.HideMaxRatings(new[] { result });
+                GradeVisibility.HideMaxRating(result);
         }
         return Ok(result);
     }

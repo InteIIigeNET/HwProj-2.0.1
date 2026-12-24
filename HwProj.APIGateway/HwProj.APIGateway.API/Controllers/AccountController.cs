@@ -80,7 +80,7 @@ namespace HwProj.APIGateway.API.Controllers
                     Rating = t.solution?.Rating,
                     DeadlinePast = currentTime > t.deadline.DeadlineDate
                 }).ToArray();
-            GradeVisibility.Apply(taskDeadlinesInfo);
+            GradeVisibility.ApplyToDeadlines(taskDeadlinesInfo);
 
             var aggregatedResult = new UserDataDto
             {

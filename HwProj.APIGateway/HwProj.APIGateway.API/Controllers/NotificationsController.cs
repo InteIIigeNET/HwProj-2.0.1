@@ -66,8 +66,7 @@ public class NotificationsController : AggregationController
             if (!hiddenTasks.TryGetValue(taskId, out var hidden))
             {
                 var course = await _coursesClient.GetCourseByTask(taskId);
-                hidden = course == null || GradeVisibility.IsHidden(course, UserId, taskId) ||
-                         !course.Homeworks.Any(h => h.Tasks.Any(t => t.Id == taskId));
+                hidden = course == null || GradeVisibility.IsHidden(course, UserId, taskId);
                 hiddenTasks[taskId] = hidden;
             }
             if (hidden)

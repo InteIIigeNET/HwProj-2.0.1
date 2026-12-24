@@ -16,17 +16,24 @@ public static class GradeVisibility
             : course.Homeworks.Where(h => h.Tags.Contains(HomeworkTags.HideRatings))
                 .SelectMany(h => h.Tasks);
 
-    public static bool IsHidden(CourseDTO course, string? viewerId, long taskId) =>
-        HiddenTasks(course, viewerId).Any(t => t.Id == taskId);
+    public static bool IsHidden(CourseDTO course, string? viewerId, long taskId)
+    {
+        var homework = course.Homeworks.FirstOrDefault(h => h.Tasks.Any(t => t.Id == taskId));
+        // Если задача не попала в доступную пользователю часть курса, баллы не показываем.
+        return homework == null ||
+               (homework.Tags.Contains(HomeworkTags.HideRatings) && !course.MentorIds.Contains(viewerId));
+    }
+
+    public static void HideMaxRating(HomeworkTaskViewModel task)
+    {
+        task.MaxRating = null;
+        if (task.Criteria == null) return;
+        foreach (var criterion in task.Criteria) criterion.MaxPoints = null;
+    }
 
     public static void HideMaxRatings(IEnumerable<HomeworkTaskViewModel> tasks)
     {
-        foreach (var task in tasks)
-        {
-            task.MaxRating = null;
-            if (task.Criteria == null) continue;
-            foreach (var criterion in task.Criteria) criterion.MaxPoints = null;
-        }
+        foreach (var task in tasks) HideMaxRating(task);
     }
 
     public static void HideRating(SolutionDto solution)
@@ -36,7 +43,7 @@ public static class GradeVisibility
         solution.LecturerComment = SolutionCommentUtils.WithoutCriterionScores(solution.LecturerComment, keepCriterionNames: true);
     }
 
-    public static void Apply(IEnumerable<TaskDeadlineView> deadlines)
+    public static void ApplyToDeadlines(IEnumerable<TaskDeadlineView> deadlines)
     {
         foreach (var item in deadlines)
         {
@@ -51,11 +58,16 @@ public static class GradeVisibility
     private static SolutionState HiddenState(SolutionState state) =>
         state == SolutionState.Final ? SolutionState.Rated : state;
 
-    /// <summary>Скрывает все попытки и возвращает ID задач для фильтрации максимумов и данных графиков.</summary>
-    public static IReadOnlySet<long> ApplyToStatistics(IEnumerable<StudentSolutionsTableDto> statistics,
-        IEnumerable<HomeworkTaskViewModel> hiddenTasks)
+    /// <summary>Скрывает максимумы и баллы всех попыток. Для графиков возвращает ID скрытых задач.</summary>
+    public static IReadOnlySet<long> ApplyToStatistics(CourseDTO course, string? viewerId,
+        IEnumerable<StudentSolutionsTableDto> statistics)
     {
-        var hiddenTaskIds = hiddenTasks.Select(t => t.Id).ToHashSet();
+        var hiddenTaskIds = new HashSet<long>();
+        foreach (var task in HiddenTasks(course, viewerId))
+        {
+            HideMaxRating(task);
+            hiddenTaskIds.Add(task.Id);
+        }
         if (hiddenTaskIds.Count == 0) return hiddenTaskIds;
 
         var tasks = statistics.SelectMany(s => s.Homeworks).SelectMany(h => h.Tasks);
