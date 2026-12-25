@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HwProj.Models.SolutionsService;
 using HwProj.NotificationsService.API.Models;
 using HwProj.NotificationsService.API.Services.Messages;
 
@@ -107,15 +108,23 @@ namespace HwProj.NotificationsService.API.Services.Digest
                         var comment = LecturerComment.Parse(item.Comment);
                         var entry = new DigestEntry(item.TaskTitle, links.Task(item.CourseId, item.TaskId))
                         {
-                            Badge = item.MaxRating > 0 ? $"{item.Rating} / {item.MaxRating}" : $"{item.Rating}",
-                            BadgeTone = RatingTone(item.Rating ?? 0, item.MaxRating ?? 0),
-                            Hint = item.PreviousRating is { } previous && previous != item.Rating
-                                ? $"Оценка исправлена, было {previous}"
-                                : null,
                             QuoteLabel = "Комментарий преподавателя",
                             Quote = string.IsNullOrWhiteSpace(comment.Text) ? null : comment.Text
                         };
-                        entry.Criteria.AddRange(comment.Criteria);
+                        if (item.Rating is { } rating)
+                        {
+                            entry.Badge = item.MaxRating > 0 ? $"{rating} / {item.MaxRating}" : $"{rating}";
+                            entry.BadgeTone = RatingTone(rating, item.MaxRating ?? 0);
+                            if (item.PreviousRating is { } previous && previous != rating)
+                                entry.Hint = $"Оценка исправлена, было {previous}";
+                            entry.Criteria.AddRange(comment.Criteria);
+                        }
+                        else
+                        {
+                            entry.Badge = item.ReviewLabel();
+                            entry.BadgeTone = item.State == SolutionState.RequiresRevision
+                                ? DigestTone.Danger : DigestTone.Success;
+                        }
                         return entry;
                     });
                 section.Groups.Add(Group(course, links, entries, ("задача", "задачи", "задач")));

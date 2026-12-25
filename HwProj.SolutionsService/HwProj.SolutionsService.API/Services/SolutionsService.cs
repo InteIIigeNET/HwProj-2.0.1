@@ -104,6 +104,7 @@ namespace HwProj.SolutionsService.API.Services
 
         public async Task<long> PostOrUpdateAsync(long taskId, Solution solution)
         {
+            solution.State = SolutionState.Posted;
             solution.PublicationDate = DateTime.UtcNow;
             solution.TaskId = taskId;
 
@@ -158,28 +159,35 @@ namespace HwProj.SolutionsService.API.Services
             solution.PublicationDate = currentTime;
             solution.RatingDate = currentTime;
             solution.TaskId = taskId;
+            var requestedState = solution.State;
+            solution.State = SolutionState.Posted;
             solution.Id = await _solutionsRepository.AddAsync(solution);
             if (0 <= solution.Rating)
-                await RateSolutionAsync(solution, solution.LecturerId!, solution.Rating, solution.LecturerComment, null);
+                await RateSolutionAsync(solution, solution.LecturerId!, solution.Rating, solution.LecturerComment, null,
+                    requestedState);
         }
 
-        public async Task RateSolutionAsync(long solutionId, string lecturerId, int newRating, string lecturerComment)
+        public async Task RateSolutionAsync(long solutionId, string lecturerId, int newRating, string lecturerComment,
+            SolutionState requestedState)
         {
             if (0 <= newRating)
             {
                 var solution = await _solutionsRepository.GetAsync(solutionId);
                 var previousRating = solution.State == SolutionState.Posted ? (int?)null : solution.Rating;
-                await RateSolutionAsync(solution, lecturerId, newRating, lecturerComment, previousRating);
+                await RateSolutionAsync(solution, lecturerId, newRating, lecturerComment, previousRating, requestedState);
             }
         }
 
         private async Task RateSolutionAsync(Solution solution, string lecturerId, int newRating,
-            string lecturerComment, int? previousRating)
+            string lecturerComment, int? previousRating, SolutionState requestedState)
         {
             var ratingDate = DateTime.UtcNow;
             var task = await _coursesServiceClient.GetTask(solution.TaskId);
             var course = await _coursesServiceClient.GetCourseByTask(solution.TaskId);
             var state = newRating >= task.MaxRating ? SolutionState.Final : SolutionState.Rated;
+            if (requestedState == SolutionState.RequiresRevision && task.Tags.Contains(HomeworkTags.HideRatings))
+                state = SolutionState.RequiresRevision;
+
             await _solutionsRepository
                 .RateSolutionAsync(solution.Id, state, lecturerId, newRating, ratingDate, lecturerComment);
 
@@ -187,6 +195,7 @@ namespace HwProj.SolutionsService.API.Services
             solutionModel.LecturerComment = lecturerComment;
             solutionModel.Rating = newRating;
             solutionModel.RatingDate = ratingDate;
+            solutionModel.State = state;
             _eventBus.Publish(new RateEvent(task, solutionModel, course?.Id ?? 0, course?.Name, previousRating));
         }
 

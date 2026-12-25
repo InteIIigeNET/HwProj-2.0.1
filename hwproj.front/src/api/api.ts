@@ -1788,6 +1788,12 @@ export interface RateSolutionModel {
      * @memberof RateSolutionModel
      */
     lecturerComment?: string;
+    /**
+     *
+     * @type {SolutionState}
+     * @memberof RateSolutionModel
+     */
+    state?: SolutionState;
 }
 /**
  *
@@ -2179,7 +2185,8 @@ export interface SolutionPreviewView {
 export enum SolutionState {
     NUMBER_0 = <any> 0,
     NUMBER_1 = <any> 1,
-    NUMBER_2 = <any> 2
+    NUMBER_2 = <any> 2,
+    NUMBER_3 = <any> 3
 }
 /**
  *
@@ -2229,6 +2236,12 @@ export interface SolutionViewModel {
      * @memberof SolutionViewModel
      */
     rating?: number;
+    /**
+     *
+     * @type {SolutionState}
+     * @memberof SolutionViewModel
+     */
+    state?: SolutionState;
     /**
      *
      * @type {Date}

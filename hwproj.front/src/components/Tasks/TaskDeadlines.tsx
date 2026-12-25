@@ -1,5 +1,6 @@
 import React, {FC, ReactNode, useState} from 'react';
 import {TaskDeadlineDto, TaskDeadlineView} from "../../api";
+import StudentStatsUtils from "../../services/StudentStatsUtils";
 import {NavLink} from "react-router-dom";
 import {
     Box,
@@ -59,12 +60,17 @@ const getPercent = (startDate: Date, endDate: Date) => {
     return clamp((currentDateNumber - startDateNumber) * 100 / (endDateNumber - startDateNumber), 0, 100)
 }
 
-const renderBadge = (solutionState: TaskDeadlineView["solutionState"], rating: number, maxRating: number) => {
-    if (solutionState === null)
+const renderBadge = ({solutionState, rating, maxRating}: TaskDeadlineView) => {
+    if (solutionState == null)
         return <Chip color="error" size={"small"} label={"Не решено"}/>
 
     if (solutionState === 0) //POSTED
         return <Chip color="info" size={"small"} label={"Ожидает проверки"}/>
+
+    if (maxRating == null || rating == null) {
+        const review = StudentStatsUtils.getReviewStatus(solutionState)
+        return <Chip size="small" color={review.tone} label={review.label}/>
+    }
 
     const color = colorBetween(0xff0000, 0x2cba00, Math.min(rating, maxRating) / maxRating * 100)
     return <Chip
@@ -92,7 +98,7 @@ const DeadlineRow: FC<{
     view: TaskDeadlineView
     onGiveUp: (taskId: number) => void
 }> = ({view, onGiveUp}) => {
-    const {rating, deadlinePast, solutionState} = view
+    const {deadlinePast, solutionState} = view
     const deadline = view.deadline as TaskDeadlineDto
 
     const timeLeft = new Date(deadline.deadlineDate!).getTime() - new Date().getTime()
@@ -139,7 +145,7 @@ const DeadlineRow: FC<{
                         <Typography component={"span"} sx={{fontSize: "1rem", fontWeight: 600}}>
                             {deadline.taskTitle}{getTip(deadline)}
                         </Typography>
-                        {!deadlinePast && renderBadge(solutionState, rating!, deadline.maxRating!)}
+                        {!deadlinePast && renderBadge(view)}
                     </Stack>
                     <Typography variant={"caption"} sx={{color: "text.secondary"}}>
                         {deadline.courseTitle}

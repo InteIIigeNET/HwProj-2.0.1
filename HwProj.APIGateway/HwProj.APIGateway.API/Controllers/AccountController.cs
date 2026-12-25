@@ -4,6 +4,7 @@ using System.Net;
 using System.Threading.Tasks;
 using HwProj.APIGateway.API.Models;
 using HwProj.APIGateway.API.Models.Tasks;
+using HwProj.APIGateway.API.Services;
 using HwProj.AuthService.Client;
 using HwProj.CoursesService.Client;
 using HwProj.Models.AuthService.DTO;
@@ -76,10 +77,10 @@ namespace HwProj.APIGateway.API.Controllers
                 {
                     Deadline = t.deadline,
                     SolutionState = t.solution?.State,
-                    MaxRating = t.deadline.MaxRating,
                     Rating = t.solution?.Rating,
                     DeadlinePast = currentTime > t.deadline.DeadlineDate
                 }).ToArray();
+            GradeVisibility.ApplyToDeadlines(taskDeadlinesInfo);
 
             var aggregatedResult = new UserDataDto
             {

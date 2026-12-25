@@ -71,7 +71,7 @@ const TaskCriteria: FC<{ task: HomeworkTaskViewModel }> = ({task}) => {
                             <Typography variant="body2" sx={{fontWeight: 500}}>
                                 {c.name}
                             </Typography>
-                            {c.type === CriterionTypeDeadline && c.arguments && (
+                            {c.maxPoints != null && c.type === CriterionTypeDeadline && c.arguments && (
                                 <Stack direction="row" alignItems="center" spacing={0.5}
                                        sx={{mt: 0.25, color: "text.secondary"}}>
                                     <ScheduleIcon sx={{fontSize: 13, flexShrink: 0}}/>
@@ -81,13 +81,13 @@ const TaskCriteria: FC<{ task: HomeworkTaskViewModel }> = ({task}) => {
                                 </Stack>
                             )}
                         </Box>
-                        {c.type === CriterionTypeDeadline ? (
+                        {c.maxPoints != null && (c.type === CriterionTypeDeadline ? (
                             <Tooltip arrow placement="left" title={"Штраф за нарушение срока"}>
                                 <Chip size="small" label={"−" + c.maxPoints} sx={penaltyChipSx}/>
                             </Tooltip>
                         ) : (
                             <Chip size="small" label={c.maxPoints} sx={pointsChipSx}/>
-                        )}
+                        ))}
                     </Stack>
                 ))}
             </Stack>

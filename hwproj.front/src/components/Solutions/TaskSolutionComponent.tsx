@@ -5,11 +5,15 @@ import {
     Avatar,
     Box,
     Button,
+    ButtonGroup,
     Chip,
     CircularProgress,
     Divider,
     IconButton,
     LinearProgress,
+    ListItemIcon,
+    Menu,
+    MenuItem,
     Paper,
     Rating,
     Stack,
@@ -36,10 +40,11 @@ import AccessTimeRoundedIcon from '@mui/icons-material/AccessTimeRounded';
 import AvatarUtils from "../Utils/AvatarUtils";
 import Utils from "../../services/Utils";
 import {RatingStorage} from "../Storages/RatingStorage";
-import {ThumbDown, ThumbUp} from "@mui/icons-material";
+import {ArrowDropDown, ThumbDown, ThumbUp} from "@mui/icons-material";
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import GitHubIcon from '@mui/icons-material/GitHub';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import EmojiEventsOutlinedIcon from '@mui/icons-material/EmojiEventsOutlined';
 import {MarkdownEditor, MarkdownPreview} from "../Common/MarkdownEditor";
@@ -49,6 +54,7 @@ import WarningIcon from '@mui/icons-material/Warning';
 import CloseIcon from '@mui/icons-material/Close';
 import {useSnackbar} from 'notistack';
 import StudentStatsUtils from "../../services/StudentStatsUtils";
+import {hasHiddenRatings} from "@/components/Common/HomeworkTags";
 import {StudentCharacteristics} from "@/components/Students/StudentCharacteristics";
 import KeyboardCommandKeyIcon from '@mui/icons-material/KeyboardCommandKey';
 import MouseOutlinedIcon from '@mui/icons-material/MouseOutlined';
@@ -122,6 +128,24 @@ const softPrimaryActionButtonSx = {
         backgroundColor: "#f4f5f7",
         border: "1px solid #e6e8ec",
     },
+}
+
+const revisionColors = {
+    backgroundColor: "#ffebee",
+    borderColor: "#e57373",
+    color: "#b71c1c",
+}
+
+const reviewChipColors = {
+    warning: {backgroundColor: "#f1fbed", borderColor: "#b8dfa9", color: "#4c6b3c"},
+    success: {backgroundColor: "#cce9bf", borderColor: "#69ad4b", color: "#245c10"},
+    error: revisionColors,
+}
+
+const revisionActionButtonSx = {
+    ...softPrimaryActionButtonSx,
+    ...revisionColors,
+    "&:hover": {backgroundColor: "#ffdde1", borderColor: revisionColors.borderColor},
 }
 
 const inputSx = {
@@ -266,11 +290,14 @@ interface ISolutionProps {
 interface ISolutionState {
     points: number,
     lecturerComment: string,
+    requestRevision: boolean,
     clickedForRate: boolean,
     addBonusPoints: boolean
 }
 
 const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
+    const hideRatings = hasHiddenRatings(props.task)
+    const revisionRequested = props.solution?.state === SolutionState.NUMBER_3
     const storageKey = {taskId: props.task.id!, studentId: props.student.userId!, solutionId: props.solution?.id}
     const criteriaDraftKey =
         `criteria-draft:${props.task.id}:${props.student.userId}:${props.solution?.id ?? "new"}`;
@@ -374,7 +401,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     };
 
     const getDefaultState = (): ISolutionState => {
-        const storageValue = RatingStorage.tryGet(storageKey);
+        const storageValue = props.forMentor ? RatingStorage.tryGet(storageKey) : null;
         const storedCriteria = parseStoredCriteria(props.solution?.lecturerComment);
 
         const clickedForRate = props.forMentor
@@ -384,6 +411,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         return {
             points: storageValue?.points || props.solution?.rating || 0,
             lecturerComment: storageValue?.comment || props.solution?.lecturerComment || "",
+            requestRevision: revisionRequested,
             clickedForRate,
             addBonusPoints: hasCriteria,
         };
@@ -393,6 +421,8 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     const taskWithCriteria = props.task as TaskWithCriteria;
     const hasCriteria = !!(taskWithCriteria.criteria && taskWithCriteria.criteria.length);
     const [state, setState] = useState<ISolutionState>(getDefaultState);
+    const requestRevision = hideRatings && state.requestRevision
+    const [ratingMenuAnchor, setRatingMenuAnchor] = useState<HTMLElement | null>(null)
 
     const initialDraft = loadCriteriaDraft();
     const initialStoredCriteria = parseStoredCriteria(props.solution?.lecturerComment);
@@ -470,9 +500,10 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         setCriteriaModified(false);
         getAchievementState();
         setRateInProgressState(false);
+        setRatingMenuAnchor(null);
         getActuality();
         setShowOriginalCommentText(false);
-    }, [props.student.userId, props.task.id, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment]);
+    }, [props.student.userId, props.task.id, props.task.maxRating, props.solution?.id, props.solution?.rating, props.solution?.lecturerComment, props.solution?.state]);
 
     useEffect(() => {
         if (!hasCriteria || !state.addBonusPoints || !state.clickedForRate || !criteriaModified) return;
@@ -570,7 +601,8 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
         props.solution.githubUrl &&
         props.solution.githubUrl.startsWith("https://github.com/")
 
-    const checkAchievement = props.solution && props.isLastSolution && props.solution.state !== SolutionState.NUMBER_0
+    const ratingIsHidden = !props.forMentor && (props.task.maxRating == null || props.solution?.rating === null)
+    const checkAchievement = props.solution && !ratingIsHidden && props.isLastSolution && props.solution.state !== SolutionState.NUMBER_0
 
     const getAchievementState = async () => {
         setAchievementState(undefined)
@@ -639,6 +671,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
 
         try {
             const finalComment = buildCommentWithCriteria(lecturerComment);
+            const requestedState = requestRevision ? SolutionState.NUMBER_3 : SolutionState.NUMBER_1;
 
             if (props.solution) {
                 await ApiSingleton.solutionsApi.solutionsRateSolution(
@@ -646,6 +679,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                     {
                         rating: points,
                         lecturerComment: finalComment,
+                        state: requestedState,
                     }
                 );
             } else {
@@ -658,6 +692,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                         publicationDate: undefined,
                         rating: points,
                         studentId: props.student.userId,
+                        state: requestedState,
                     }
                 );
             }
@@ -714,15 +749,16 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
     }
 
     const clickForRate = async (points: number, clickedForRate: boolean) => {
+        const quickRate = isCtrlPressed && !requestRevision
         setState((prevState) => ({
             ...prevState,
             points: points,
-            clickedForRate: clickedForRate && !isCtrlPressed
+            clickedForRate: clickedForRate && !quickRate
         }))
-        if (isCtrlPressed) await rateSolution(points, lecturerComment)
+        if (quickRate) await rateSolution(points, lecturerComment)
     }
 
-    const scoreColor = points < 0
+    const scoreColor = ratingIsHidden ? "#c4cad2" : points < 0
         ? "#d32f2f"
         : StudentStatsUtils.getRatingColor(points, maxRating)
 
@@ -1193,24 +1229,108 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
 
     const sentAfterDeadline = solution && task.hasDeadline && getDatesDiff(solution.publicationDate!, task.deadlineDate!)
 
-    const showRatingPanel = props.forMentor || isRated
+    const review = ratingIsHidden && solution ? StudentStatsUtils.getReviewStatus(solution.state) : undefined
+    const showRatingPanel = props.forMentor || isRated || !!review
     // Цвет рамки панели оценки — он же цвет перемычки к решению, чтобы связка читалась как одно целое
     const ratingPanelColor = isRated || state.clickedForRate ? scoreColor : "#c4cad2"
+
+    const renderRatingButton = () => {
+        const ratingLabel = isRated ? "Изменить оценку" : solution ? "Оценить решение" : "Выставить оценку"
+        const revisionLabel = "Запросить исправление"
+        const buttonSx = requestRevision ? revisionActionButtonSx : softPrimaryActionButtonSx
+        const submitButton = (
+            <LoadingButton
+                variant="contained"
+                disableElevation
+                endIcon={<span style={{width: rateInProgress ? 17 : 0}}/>}
+                loading={rateInProgress}
+                loadingPosition="end"
+                disabled={isRateButtonDisabled || rateInProgress}
+                sx={buttonSx}
+                onClick={() => rateSolution(points, lecturerComment)}
+            >
+                {requestRevision ? revisionLabel : ratingLabel}
+            </LoadingButton>
+        )
+        if (!hideRatings) return submitButton
+
+        const saved = isRated ? "Оценка обновится." : "Оценка сохранится."
+        const hint = requestRevision
+            ? `${saved} Студенту потребуется отправить исправленное решение.`
+            : `${saved} Студент увидит статус «Проверено».`
+        const menuHint = "Выбрать результат проверки"
+        const selectAction = (revision: boolean) => {
+            setState(prev => ({...prev, requestRevision: revision}))
+            setRatingMenuAnchor(null)
+        }
+
+        return <>
+            <ButtonGroup variant="outlined" disableElevation>
+                <Tooltip arrow describeChild title={isRateButtonDisabled || rateInProgress ? "" : hint}>
+                    {submitButton}
+                </Tooltip>
+                <Tooltip arrow title={rateInProgress || ratingMenuAnchor ? "" : menuHint}>
+                    <Button
+                        type="button"
+                        aria-label={menuHint}
+                        aria-haspopup="menu"
+                        aria-expanded={!!ratingMenuAnchor}
+                        disabled={rateInProgress}
+                        sx={{...buttonSx, px: 0.5}}
+                        onClick={event => setRatingMenuAnchor(event.currentTarget)}
+                    >
+                        <ArrowDropDown/>
+                    </Button>
+                </Tooltip>
+            </ButtonGroup>
+            <Menu
+                anchorEl={ratingMenuAnchor}
+                open={!!ratingMenuAnchor}
+                onClose={() => setRatingMenuAnchor(null)}
+                anchorOrigin={{vertical: "bottom", horizontal: "right"}}
+                transformOrigin={{vertical: "top", horizontal: "right"}}
+            >
+                <MenuItem selected={!requestRevision} onClick={() => selectAction(false)}>
+                    <ListItemIcon>{!requestRevision && <CheckIcon fontSize="small"/>}</ListItemIcon>
+                    {ratingLabel}
+                </MenuItem>
+                <MenuItem selected={requestRevision} onClick={() => selectAction(true)}>
+                    <ListItemIcon>{requestRevision && <CheckIcon fontSize="small"/>}</ListItemIcon>
+                    {revisionLabel}
+                </MenuItem>
+            </Menu>
+        </>
+    }
 
     const renderRatingPanel = () => {
         const percent = maxRating > 0 ? points * 100 / maxRating : 0
         const isEditing = props.forMentor && state.clickedForRate
-        const showRateControlInBody = (!hasCriteria || !state.clickedForRate) && (!isRated || isEditing)
-        const showRateControlInHeader = (!hasCriteria || !state.clickedForRate) && isRated && !isEditing
+        const showRateControl = !ratingIsHidden && (!hasCriteria || !state.clickedForRate)
+        const showRateControlInHeader = showRateControl && isRated && !isEditing
+        const showRateControlInBody = showRateControl && !showRateControlInHeader
         // Тон и цвет рамки берём и во время оценивания — оценка сразу видна по цвету панели
         const isScored = isRated || state.clickedForRate
-        const tone = isScored ? gradeTone(percent) : undefined
+        const tone = isScored && !ratingIsHidden ? gradeTone(percent) : undefined
         const hasLecturerComment = !!lecturerComment?.trim()
         const showCriteriaBlock = props.forMentor && hasCriteria && state.addBonusPoints && state.clickedForRate
-        const showQuickRateHint = !isRated && !state.clickedForRate && maxRating <= 10 && !addBonusPoints
+        const showQuickRateHint = props.forMentor && !isRated && !state.clickedForRate && maxRating <= 10 && !addBonusPoints
         const showLastRatingHint = lastRating !== undefined && state.clickedForRate
         const showLecturerInfo = !!(lecturerName && isRated)
         const showLecturerComment = (state.clickedForRate && props.forMentor) || (isRated && hasLecturerComment)
+        const showRatingBody = !ratingIsHidden || showLecturerInfo || showLecturerComment
+        const hiddenRatingNotice = props.forMentor && hideRatings && (
+            <Stack
+                direction="row"
+                alignItems="center"
+                spacing={0.5}
+                sx={{color: "text.secondary", ml: "auto", minWidth: 0, maxWidth: "100%"}}
+            >
+                <VisibilityOffOutlinedIcon sx={{fontSize: 16}}/>
+                <Typography variant="caption" sx={{fontSize: "0.8125rem"}}>
+                    Оценка скрыта от студента
+                </Typography>
+            </Stack>
+        )
 
         return (
             <Paper
@@ -1222,9 +1342,9 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                 }}
             >
                 <Stack sx={{...panelHeaderSx, ...(tone && {backgroundColor: tone.bg, color: tone.fg})}}>
-                    <Stack direction={"row"} alignItems={"center"} spacing={1}>
+                    <Stack direction={"row"} alignItems={"center"} spacing={1} useFlexGap flexWrap="wrap">
                         <StarBorderRoundedIcon fontSize={"small"}/>
-                        <Typography variant={"body2"} sx={{fontWeight: 500}}>
+                        <Typography variant={"body2"} sx={{fontWeight: 500, flexShrink: 0}}>
                             {!solution
                                 ? "Оценка без решения"
                                 : isEditing
@@ -1232,13 +1352,29 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                                     : "Оценка"}
                         </Typography>
                         <Box sx={{flexGrow: 1}}/>
+                        {review &&
+                            <Chip
+                                label={review.label}
+                                color={review.tone}
+                                variant="outlined"
+                                size="small"
+                                sx={{
+                                    minWidth: 0,
+                                    flexShrink: 1,
+                                    maxWidth: "100%",
+                                    height: "auto",
+                                    ...reviewChipColors[review.tone],
+                                    "& .MuiChip-label": {whiteSpace: "normal", py: 0.5},
+                                }}
+                            />}
                         {!isScored
-                            ? solution && <Chip size={"small"} label={"Ожидает проверки"} sx={pendingChipSx}/>
+                            ? props.forMentor && solution && <Chip size={"small"} label={"Ожидает проверки"} sx={pendingChipSx}/>
                             : showRateControlInHeader && renderRateInput(false)}
+                        {hiddenRatingNotice}
                     </Stack>
                 </Stack>
-                <Divider/>
-                <Box sx={sectionSx}>
+                {showRatingBody && <Divider/>}
+                <Box sx={sectionSx} hidden={!showRatingBody}>
                     <Stack spacing={1.75}>
                         {showRateControlInBody && renderRateInput(false)}
 
@@ -1330,23 +1466,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                             flexWrap={"wrap"}
                             sx={{...actionsBarSx, rowGap: 1}}
                         >
-                            <LoadingButton
-                                variant="contained"
-                                color="primary"
-                                disableElevation
-                                endIcon={<span style={{width: rateInProgress ? 17 : 0}}/>}
-                                loading={rateInProgress}
-                                loadingPosition="end"
-                                disabled={isRateButtonDisabled || rateInProgress}
-                                sx={softPrimaryActionButtonSx}
-                                onClick={() => {
-                                    rateSolution(points, lecturerComment);
-                                }}
-                            >
-                                {isRated
-                                    ? "Изменить оценку"
-                                    : solution ? "Оценить решение" : "Выставить оценку"}
-                            </LoadingButton>
+                            {renderRatingButton()}
 
                             {!rateInProgress && (
                                 <Button
@@ -1358,6 +1478,7 @@ const TaskSolutionComponent: FC<ISolutionProps> = (props) => {
                                             ...prevState,
                                             points: props.solution?.rating || 0,
                                             lecturerComment: storedCriteria.commentWithoutCriteria,
+                                            requestRevision: revisionRequested,
                                             addBonusPoints: hasCriteria,
                                             clickedForRate: false,
                                         }));

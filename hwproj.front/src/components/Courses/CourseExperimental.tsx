@@ -24,7 +24,7 @@ import {FC, useEffect, useMemo, useState} from "react";
 import {Alert, Chip, Paper, Stack, Tooltip} from "@mui/material";
 import CourseTaskSolutions from "../Solutions/CourseTaskSolutions";
 import StudentStatsUtils from "../../services/StudentStatsUtils";
-import {DefaultTags, getTip, TestTag} from "../Common/HomeworkTags";
+import {DefaultTags, getTip, hasHiddenRatings, TestTag} from "../Common/HomeworkTags";
 import FileInfoConverter from "components/Utils/FileInfoConverter";
 import CourseHomeworkExperimental from "components/Homeworks/CourseHomeworkExperimental";
 import CourseTaskExperimental from "../Tasks/CourseTaskExperimental";
@@ -396,6 +396,7 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
             const {
                 lastSolution,
                 lastRatedSolution,
+                review,
                 color,
                 solutionsDescription
             } = StudentStatsUtils.calculateLastRatedSolutionInfo(solutions!, task.maxRating!)
@@ -403,18 +404,20 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
                 <Tooltip arrow disableInteractive enterDelay={1000}
                          title={<span style={{whiteSpace: 'pre-line'}}>{solutionsDescription}</span>}>
                     <Chip size={"small"}
-                          label={lastRatedSolution == null ? "?" : lastRatedSolution.rating}
+                          label={review?.symbol ?? lastRatedSolution?.rating ?? "?"}
+                          aria-label={review?.label}
                           sx={{
                               backgroundColor: color,
                               height: 22,
                               minWidth: 30,
                               fontWeight: 500,
+                              ...review?.symbolSx,
                               "& .MuiChip-label": {px: 0.75},
                           }}/>
                 </Tooltip>
             )
         }
-        if (getTaskValidation(task, homework).hasErrors) return <Tooltip arrow title={"Заполнены не все обязательные поля"}>
+        if (isMentor && getTaskValidation(task, homework).hasErrors) return <Tooltip arrow title={"Заполнены не все обязательные поля"}>
             <ErrorIcon fontSize="small" color={"error"}/>
         </Tooltip>
         if (isTaskEditing(task.id!) || task.isModified) return <Tooltip arrow title={"Есть несохранённые изменения"}>
@@ -454,6 +457,7 @@ export const CourseExperimental: FC<ICourseExperimentalProps> = (props) => {
 
     // Студенту показываем набранные за задание баллы, преподавателю — количество задач
     const renderHomeworkCounter = (homework: HomeworkViewModel) => {
+        if (!isMentor && hasHiddenRatings(homework)) return null
         const tasksCount = homework.tasks!.length
         if (isMentor) return tasksCount > 0
             ? <Tooltip arrow title={"Задач в задании"}>

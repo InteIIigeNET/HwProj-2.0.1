@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using HwProj.APIGateway.API.Models.Statistics;
+using HwProj.APIGateway.API.Services;
 using HwProj.AuthService.Client;
 using HwProj.CoursesService.Client;
 using HwProj.Models.AuthService.DTO;
@@ -53,11 +54,16 @@ public class StatisticsController : AggregationController
     }
 
     [HttpGet("{courseId}")]
+    [Authorize]
     [ProducesResponseType(typeof(StatisticsCourseMatesModel[]), (int)HttpStatusCode.OK)]
     public async Task<IActionResult> GetCourseStatistics(long courseId)
     {
+        var course = await _coursesClient.GetCourseById(courseId);
+        if (course == null) return Forbid();
+        if (!CanViewStatistics(course)) return Forbid();
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
         if (statistics == null) return Forbid();
+        GradeVisibility.ApplyToStatistics(course, UserId, statistics);
 
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var getStudentsTask = AuthServiceClient.GetAccountsData(studentIds);
@@ -85,14 +91,18 @@ public class StatisticsController : AggregationController
     }
 
     [HttpGet("{courseId}/charts")]
+    [Authorize]
     [ProducesResponseType(typeof(AdvancedCourseStatisticsViewModel), (int)HttpStatusCode.OK)]
     public async Task<IActionResult> GetChartStatistics(long courseId)
     {
         var course = await _coursesClient.GetCourseById(courseId);
         if (course == null)
             return Forbid();
+        if (!CanViewStatistics(course)) return Forbid();
 
         var statistics = await _solutionClient.GetCourseStatistics(courseId, UserId);
+        if (statistics == null) return Forbid();
+        var visibleTaskIds = GradeVisibility.ApplyToStatistics(course, UserId, statistics);
         var studentIds = statistics.Select(t => t.StudentId).ToArray();
         var studentsData = await AuthServiceClient.GetAccountsData(studentIds);
 
@@ -117,12 +127,15 @@ public class StatisticsController : AggregationController
             },
             StudentStatistics = students.ToArray(),
             Homeworks = course.Homeworks,
-            AverageStudentSolutions = statisticsMeasure.AverageStudentSolutions,
-            BestStudentSolutions = statisticsMeasure.BestStudentSolutions
+            AverageStudentSolutions = statisticsMeasure.AverageStudentSolutions.Where(s => visibleTaskIds.Contains(s.TaskId)).ToArray(),
+            BestStudentSolutions = statisticsMeasure.BestStudentSolutions.Where(s => visibleTaskIds.Contains(s.TaskId)).ToArray()
         };
 
         return Ok(result);
     }
+
+    private bool CanViewStatistics(CourseDTO course) =>
+        course.MentorIds.Contains(UserId) || course.AcceptedStudents.Any(s => s.StudentId == UserId);
 
     private async Task<Dictionary<string, AccountDataDto[]>> GetStudentsToMentorsDictionary(
         MentorToAssignedStudentsDTO[] mentorsToStudents)

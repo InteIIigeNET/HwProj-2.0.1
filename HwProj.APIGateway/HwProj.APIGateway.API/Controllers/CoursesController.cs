@@ -4,6 +4,7 @@ using System.Net;
 using System.Threading.Tasks;
 using AutoMapper;
 using HwProj.APIGateway.API.Models;
+using HwProj.APIGateway.API.Services;
 using HwProj.AuthService.Client;
 using HwProj.CoursesService.Client;
 using HwProj.Models.AuthService.DTO;
@@ -282,6 +283,7 @@ public class CoursesController : AggregationController
 
     private async Task<CourseViewModel> ToCourseViewModel(CourseDTO course)
     {
+        GradeVisibility.HideMaxRatings(GradeVisibility.HiddenTasks(course, UserId));
         var studentIds = course.CourseMates.Select(t => t.StudentId).ToArray();
         var getStudentsTask = AuthServiceClient.GetAccountsData(studentIds);
         var getMentorsTask = AuthServiceClient.GetAccountsData(course.MentorIds);

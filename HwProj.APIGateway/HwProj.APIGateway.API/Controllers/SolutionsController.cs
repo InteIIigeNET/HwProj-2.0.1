@@ -5,6 +5,7 @@ using System.Net;
 using System.Threading.Tasks;
 using HwProj.APIGateway.API.ExceptionFilters;
 using HwProj.APIGateway.API.Models.Solutions;
+using HwProj.APIGateway.API.Services;
 using HwProj.AuthService.Client;
 using HwProj.CoursesService.Client;
 using HwProj.Models.CoursesService;
@@ -37,13 +38,22 @@ public class SolutionsController : AggregationController
     }
 
     [HttpGet("{solutionId}")]
+    [Authorize]
     [ProducesResponseType(typeof(SolutionDto), (int)HttpStatusCode.OK)]
     public async Task<IActionResult> GetSolutionById(long solutionId)
     {
         var result = await _solutionsClient.GetSolutionById(solutionId);
-        return result == null
-            ? NotFound()
-            : Ok(result);
+        if (result == null) return NotFound();
+        var course = await _coursesServiceClient.GetCourseByTask(result.TaskId);
+        if (course == null) return NotFound();
+        var mentor = course.MentorIds.Contains(UserId);
+        var groupMember = result.GroupId is { } groupId && course.Groups.Any(g =>
+            g.Id == groupId && g.StudentsIds.Contains(UserId));
+        if (!mentor && (!course.AcceptedStudents.Any(s => s.StudentId == UserId) ||
+                        (result.StudentId != UserId && !groupMember))) return Forbid();
+        if (GradeVisibility.IsHidden(course, UserId, result.TaskId))
+            GradeVisibility.HideRating(result);
+        return Ok(result);
     }
 
     [HttpGet("taskSolution/{taskId}/{studentId}")]
@@ -56,10 +66,15 @@ public class SolutionsController : AggregationController
 
         var courseMate = course.AcceptedStudents.FirstOrDefault(t => t.StudentId == studentId);
         if (courseMate == null) return NotFound();
+        var viewerId = UserId;
+        if (viewerId == null || (studentId != viewerId && !course.MentorIds.Contains(viewerId))) return Forbid();
 
-        var studentSolutions = (await _solutionsClient.GetCourseStatistics(course.Id, UserId))
-            .Single().Homeworks
-            .ToDictionary(x => x.Id);
+        var statistics = await _solutionsClient.GetCourseStatistics(course.Id, viewerId);
+        if (statistics == null) return Forbid();
+        var student = statistics.SingleOrDefault(s => s.StudentId == studentId);
+        if (student == null) return NotFound();
+        GradeVisibility.ApplyToStatistics(course, viewerId, statistics);
+        var studentSolutions = student.Homeworks.ToDictionary(x => x.Id);
 
         var homeworks = course.Homeworks
             .Where(t => t.Tasks.Any())
@@ -516,6 +531,8 @@ public class SolutionsController : AggregationController
             course.AcceptedStudents.FirstOrDefault(t => t.StudentId == UserId) == null)
             return BadRequest($"Студента или преподавателя с id {UserId} не существует");
 
+        if (GradeVisibility.IsHidden(course, UserId, taskId)) return Ok(null);
+
         var solutions = await _solutionsClient.GetTaskSolutionStatistics(course.Id, taskId);
         var lastRatedSolutions = solutions
             .Select(t => t.Solutions.LastOrDefault(x => x.State != SolutionState.Posted))
@@ -529,11 +546,11 @@ public class SolutionsController : AggregationController
         if (lastRatedSolutions.Any(x => x!.GroupId != null))
             lastRatedSolutions = lastRatedSolutions.DistinctBy(t => t!.Id).ToArray();
 
-        var score = solution.Rating;
-        var maxScore = course.Homeworks.SelectMany(x => x.Tasks).First(x => x.Id == taskId).MaxRating;
+        var maximum = course.Homeworks.SelectMany(x => x.Tasks).First(x => x.Id == taskId).MaxRating;
+        if (solution.Rating is not int score || maximum is not int maxScore || maxScore <= 0) return Ok(null);
         var otherScores = lastRatedSolutions
             .Where(x => x!.Id != solutionId)
-            .Select(x => x!.Rating)
+            .Select(x => x!.Rating).OfType<int>()
             .ToArray();
         
         var absolute = (double)score / maxScore;

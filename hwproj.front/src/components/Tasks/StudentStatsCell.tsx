@@ -28,7 +28,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
 
     const cellState = StudentStatsUtils.calculateLastRatedSolutionInfo(solutions!, taskMaxRating, disabled, isDeferred)
 
-    const {ratedSolutionsCount, solutionsDescription} = cellState;
+    const {ratedSolutionsCount, solutionsDescription, review} = cellState;
 
     const tooltipTitle = ratedSolutionsCount === 0
         ? solutionsDescription
@@ -36,14 +36,15 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
         + (props.isBestSolution ? "\n Первое решение с лучшей оценкой" : "")
         + `\n\n${Utils.pluralizeHelper(["Проверена", "Проверены", "Проверено"], ratedSolutionsCount)} ${ratedSolutionsCount} ${Utils.pluralizeHelper(["попытка", "попытки", "попыток"], ratedSolutionsCount)}`;
 
-    const result = cellState.lastRatedSolution === undefined
+    const reviewSymbol = review?.symbol === "?" ? "" : review?.symbol;
+    const result = reviewSymbol ?? (cellState.lastRatedSolution === undefined
         ? ""
         : <Stack direction="row" spacing={0.3} justifyContent={"center"} alignItems={"center"}>
             <Box component={"span"} sx={{fontVariantNumeric: "tabular-nums"}}>
                 {cellState.lastRatedSolution.rating!}
             </Box>
             <Chip color={"default"} size={"small"} label={ratedSolutionsCount}/>
-        </Stack>;
+        </Stack>);
 
     const solutionUrl = forMentor
         ? `/task/${props.taskId}/${props.studentId}`
@@ -74,6 +75,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
         <Tooltip arrow disableInteractive enterDelay={100}
                  title={<span style={{whiteSpace: 'pre-line'}}>{tooltipTitle}</span>}>
             <TableCell
+                aria-label={review?.label}
                 onClick={handleCellClick}
                 onAuxClick={handleCellAuxClick}
                 onMouseDown={e => {
@@ -85,6 +87,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
                     p: 0,
                     minWidth: 76,
                     backgroundColor: cellState.color,
+                    ...review?.symbolSx,
                     borderLeft: `1px solid ${props.borderLeftColor || "#eceef3"}`,
                     borderBottom: "1px solid #eceef3",
                     cursor: isClickable ? "pointer" : "default",

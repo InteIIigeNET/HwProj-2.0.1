@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from "react";
 import {Link, useParams} from 'react-router-dom';
-import {Grid, Box, Typography, Paper} from "@mui/material";
+import {Grid, Box, Typography, Paper, Alert} from "@mui/material";
 import {
     CourseViewModel, HomeworkTaskViewModel,
     HomeworkViewModel, StudentSolutionsTableHomeworkDto,
@@ -20,6 +20,7 @@ import {appBarStateManager} from "@/components/AppBar";
 interface IStudentStatsChartState {
     isFound: boolean;
     isSelectionMode: boolean;
+    hasHiddenTasks: boolean;
     course: CourseViewModel;
     homeworks: HomeworkViewModel[];
     tasksWithDeadline: HomeworkTaskViewModel[];
@@ -35,6 +36,7 @@ const StudentStatsChart: React.FC = () => {
     const [state, setState] = useState<IStudentStatsChartState>({
         isFound: false,
         isSelectionMode: false,
+        hasHiddenTasks: false,
         course: {},
         homeworks: [],
         tasksWithDeadline: [],
@@ -67,7 +69,13 @@ const StudentStatsChart: React.FC = () => {
         const params =
             await ApiSingleton.statisticsApi.statisticsGetChartStatistics(+courseId!);
 
-        const homeworks = params.homeworks!.filter(hw => hw.tasks && hw.tasks.length > 0)
+        const hiddenTaskIds = new Set(params.homeworks!.flatMap(hw =>
+            hw.tasks?.filter(task => task.maxRating == null).map(task => task.id!) ?? []))
+        const hasHiddenTasks = hiddenTaskIds.size > 0
+        const isVisible = (task: {id?: number}) => !hiddenTaskIds.has(task.id!)
+        const homeworks = params.homeworks!
+            .map(hw => hasHiddenTasks ? {...hw, tasks: hw.tasks?.filter(isVisible)} : hw)
+            .filter(hw => hw.tasks && hw.tasks.length > 0)
         const tasksWithDeadline = [...new Set(homeworks.map(hw => hw.tasks!).flat())]
             .filter(t => t.hasDeadline && new Date(t.publicationDate!).getTime() < Date.now())
 
@@ -77,10 +85,17 @@ const StudentStatsChart: React.FC = () => {
         setState({
             isFound: true,
             isSelectionMode: params.studentStatistics!.length > 1,
+            hasHiddenTasks,
             course: params.course!,
             homeworks: homeworks,
             tasksWithDeadline: tasksWithDeadline,
-            solutions: params.studentStatistics!,
+            solutions: !hasHiddenTasks ? params.studentStatistics! : params.studentStatistics!.map(student => ({
+                ...student,
+                homeworks: student.homeworks?.map(hw => ({
+                    ...hw,
+                    tasks: hw.tasks?.filter(isVisible),
+                })),
+            })),
             bestStudent: params.bestStudentSolutions!,
             averageStudent: params.averageStudentSolutions!
         })
@@ -110,6 +125,9 @@ const StudentStatsChart: React.FC = () => {
     if (state.isFound && tasksAmount) {
         return (
             <div className="container">
+                {state.hasHiddenTasks && <Alert severity="info" sx={{mb: 2}}>
+                    Графики учитывают только задачи с открытыми баллами.
+                </Alert>}
                 <Grid container spacing={1} style={{marginBottom: 10, marginTop: 20}}>
                     <Grid item container direction='row' spacing={1}
                           justifyContent={"space-between"}
@@ -199,7 +217,7 @@ const StudentStatsChart: React.FC = () => {
         )
     } else if (state.isFound && !tasksAmount) {
         return <div className="container">
-            <p>На курсе нет задач</p>
+            <p>{state.hasHiddenTasks ? "Баллы задач скрыты. Числовые графики недоступны." : "На курсе нет задач"}</p>
         </div>
     }
 

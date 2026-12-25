@@ -1,6 +1,9 @@
 ﻿using System.Net;
+using System.Linq;
 using System.Threading.Tasks;
+using HwProj.APIGateway.API.Services;
 using HwProj.CoursesService.Client;
+using HwProj.Models.CoursesService;
 using HwProj.Models.CoursesService.ViewModels;
 using HwProj.Models.Result;
 using HwProj.Models.Roles;
@@ -19,9 +22,14 @@ public class TasksController(ICoursesServiceClient coursesClient) : ControllerBa
     public async Task<IActionResult> GetTask(long taskId, [FromQuery] bool? withCriteria)
     {
         var result = await coursesClient.GetTask(taskId, withCriteria ?? false);
-        return result == null
-            ? NotFound()
-            : Ok(result);
+        if (result == null) return NotFound();
+        if (result.Tags.Contains(HomeworkTags.HideRatings))
+        {
+            var course = await coursesClient.GetCourseByTask(taskId);
+            if (course?.MentorIds.Contains(User.FindFirst("_id")?.Value) != true)
+                GradeVisibility.HideMaxRating(result);
+        }
+        return Ok(result);
     }
 
     [HttpGet("getForEditing/{taskId}")]

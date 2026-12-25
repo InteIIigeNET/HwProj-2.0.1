@@ -1,9 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using HwProj.AuthService.Client;
+using HwProj.Models.CoursesService;
+using HwProj.Models.CoursesService.ViewModels;
+using HwProj.NotificationsService.API.Models;
 using HwProj.Models.Result;
 using HwProj.NotificationsService.API.Repositories;
 using HwProj.NotificationsService.API.Services.Messages;
@@ -38,6 +44,8 @@ namespace HwProj.NotificationsService.API.Services.Digest
 
         private readonly INotificationsRepository _notificationsRepository;
         private readonly IAuthServiceClient _authServiceClient;
+        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly string _coursesUrl;
         private readonly IEmailService _emailService;
         private readonly IMemoryCache _cache;
         private readonly DigestOptions _options;
@@ -47,6 +55,7 @@ namespace HwProj.NotificationsService.API.Services.Digest
         public DigestService(
             INotificationsRepository notificationsRepository,
             IAuthServiceClient authServiceClient,
+            IHttpClientFactory httpClientFactory,
             IEmailService emailService,
             IMemoryCache cache,
             IOptions<DigestOptions> options,
@@ -55,6 +64,8 @@ namespace HwProj.NotificationsService.API.Services.Digest
         {
             _notificationsRepository = notificationsRepository;
             _authServiceClient = authServiceClient;
+            _httpClientFactory = httpClientFactory;
+            _coursesUrl = configuration["Services:Courses"]?.TrimEnd('/');
             _emailService = emailService;
             _cache = cache;
             _options = options.Value;
@@ -117,8 +128,9 @@ namespace HwProj.NotificationsService.API.Services.Digest
             var account = await _authServiceClient.GetAccountData(userId);
             if (string.IsNullOrEmpty(account?.Email)) return Result.Failed("В профиле не указана почта");
 
-            var message = DigestBuilder.Build(notifications.Select(DigestItem.FromNotification).ToArray(), until,
-                _siteUrl);
+            var items = notifications.Select(DigestItem.FromNotification).ToArray();
+            await ApplyGradeVisibilityAsync(items, userId);
+            var message = DigestBuilder.Build(items, until, _siteUrl);
             message.IsRequested = true;
 
             var digest = new DigestEmail(account.Email, account.Name, message);
@@ -148,10 +160,56 @@ namespace HwProj.NotificationsService.API.Services.Digest
                 if (!accounts.TryGetValue(recipientId, out var account) || string.IsNullOrEmpty(account.Email))
                     continue;
 
+                await ApplyGradeVisibilityAsync(items, recipientId, cancellationToken);
                 digests.Add(new DigestEmail(account.Email, account.Name, DigestBuilder.Build(items, until, _siteUrl)));
             }
 
             await _emailService.SendDigestsAsync(digests, cancellationToken);
+        }
+
+        private async Task ApplyGradeVisibilityAsync(DigestItem[] items, string recipientId,
+            CancellationToken cancellationToken = default)
+        {
+            // Скрытие могли включить между оцениванием и отправкой сводки.
+            var ratingsByCourse = items
+                .Where(i => i.Kind == DigestItemKind.SolutionRated && i.Rating.HasValue)
+                .GroupBy(i => i.CourseId);
+            foreach (var ratings in ratingsByCourse)
+            {
+                var course = await GetCourseForDigestAsync(ratings.Key, recipientId, cancellationToken);
+                var isMentor = course?.MentorIds?.Contains(recipientId) == true;
+                var visibleTaskIds = course?.Homeworks?
+                    .Where(h => h?.Tasks != null && (isMentor || h.Tags?.Contains(HomeworkTags.HideRatings) == false))
+                    .SelectMany(h => h.Tasks)
+                    .Where(t => t != null)
+                    .Select(t => t.Id)
+                    .ToHashSet();
+                foreach (var item in ratings)
+                    if (!item.TaskId.HasValue || visibleTaskIds?.Contains(item.TaskId.Value) != true)
+                        item.HideRating();
+            }
+        }
+
+        private async Task<CourseDTO> GetCourseForDigestAsync(long courseId, string recipientId,
+            CancellationToken cancellationToken)
+        {
+            if (courseId <= 0 || string.IsNullOrEmpty(_coursesUrl)) return null;
+            try
+            {
+                // У фоновой рассылки нет HttpContext. Фильтры курса должны применяться к получателю письма.
+                using var client = _httpClientFactory.CreateClient();
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"{_coursesUrl}/api/Courses/{courseId}");
+                request.Headers.Add("UserId", recipientId);
+                using var response = await client.SendAsync(request, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<CourseDTO>(cancellationToken: cancellationToken);
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is JsonException ||
+                                       ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Cannot check course {CourseId} for digest. Scores will be hidden.", courseId);
+                return null;
+            }
         }
     }
 }

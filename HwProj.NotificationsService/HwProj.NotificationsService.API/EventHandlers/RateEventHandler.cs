@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using HwProj.EventBus.Client.Interfaces;
 using HwProj.NotificationService.Events.SolutionsService;
+using HwProj.Models.CoursesService;
 using HwProj.NotificationsService.API.Models;
 using HwProj.NotificationsService.API.Repositories;
 using HwProj.NotificationsService.API.Services.Digest;
@@ -26,8 +28,23 @@ namespace HwProj.NotificationsService.API.EventHandlers
         public async Task HandleAsync(RateEvent @event)
         {
             var taskUrl = $"{_configuration["Url"]}/courses/{@event.CourseId}/homeworks?taskId={@event.Task.Id}";
-            var comment = LecturerComment.Parse(@event.Solution.LecturerComment);
-            var rating = @event.Solution.Rating ?? 0;
+            var item = new DigestItem
+            {
+                Kind = DigestItemKind.SolutionRated,
+                CourseId = @event.CourseId,
+                CourseName = @event.CourseName,
+                TaskId = @event.Task.Id,
+                TaskTitle = @event.Task.Title,
+                Rating = @event.Solution.Rating,
+                MaxRating = @event.Task.MaxRating,
+                PreviousRating = @event.PreviousRating,
+                State = @event.Solution.State,
+                Comment = @event.Solution.LecturerComment
+            };
+            if (item.Rating == null || @event.Task.Tags == null || @event.Task.Tags.Contains(HomeworkTags.HideRatings))
+                item.HideRating();
+
+            var comment = LecturerComment.Parse(item.Comment);
             var isUpdate = @event.PreviousRating != null;
             var taskLink = NotificationHtml.Link(taskUrl, @event.Task.Title);
 
@@ -38,27 +55,21 @@ namespace HwProj.NotificationsService.API.EventHandlers
                     : $"Оценка за задачу «{@event.Task.Title}»")
                 .WithText(isUpdate
                     ? $"Преподаватель обновил проверку вашего решения задачи {taskLink}."
-                    : $"Преподаватель проверил ваше решение задачи {taskLink}.")
-                .WithDetail("Оценка", NotificationHtml.Bold($"{rating} / {@event.Task.MaxRating}"));
-            if (isUpdate && @event.PreviousRating != rating)
-                message.WithDetail("Было", NotificationHtml.Encode($"{@event.PreviousRating} / {@event.Task.MaxRating}"));
+                    : $"Преподаватель проверил ваше решение задачи {taskLink}.");
+            if (item.Rating is { } rating)
+            {
+                message.WithDetail("Оценка", NotificationHtml.Bold($"{rating} / {item.MaxRating}"));
+                if (item.PreviousRating is { } previous && previous != rating)
+                    message.WithDetail("Было", NotificationHtml.Encode($"{previous} / {item.MaxRating}"));
+            }
+            else
+                message.WithDetail("Статус", item.ReviewLabel());
 
             message
                 .WithBreakdown("Критерии оценивания", comment.Criteria)
                 .WithQuote("Комментарий преподавателя", comment.Text)
                 .WithAction("Открыть задачу", taskUrl)
-                .WithDigest(new DigestItem
-                {
-                    Kind = DigestItemKind.SolutionRated,
-                    CourseId = @event.CourseId,
-                    CourseName = @event.CourseName,
-                    TaskId = @event.Task.Id,
-                    TaskTitle = @event.Task.Title,
-                    Rating = rating,
-                    MaxRating = @event.Task.MaxRating,
-                    PreviousRating = @event.PreviousRating,
-                    Comment = @event.Solution.LecturerComment
-                });
+                .WithDigest(item);
 
             var notification = message.ToNotification(@event.Solution.StudentId, "SolutionService",
                 @event.Solution.RatingDate ?? DateTime.UtcNow);

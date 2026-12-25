@@ -2,6 +2,9 @@
 {
     public enum SolutionState
     {
-        Posted, Rated, Final
+        Posted = 0,
+        Rated = 1,
+        Final = 2,
+        RequiresRevision = 3
     }
 }

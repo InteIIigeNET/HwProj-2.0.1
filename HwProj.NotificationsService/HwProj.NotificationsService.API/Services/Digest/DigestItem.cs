@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
+using HwProj.Models.SolutionsService;
 using HwProj.NotificationsService.API.Models;
 
 namespace HwProj.NotificationsService.API.Services.Digest
@@ -42,6 +43,18 @@ namespace HwProj.NotificationsService.API.Services.Digest
 
         /// <summary> Оценка до исправления; null, если решение проверено впервые </summary>
         public int? PreviousRating { get; set; }
+
+        public SolutionState? State { get; set; }
+
+        public string ReviewLabel() =>
+            State == SolutionState.RequiresRevision ? "Требуется исправить" : "Проверено";
+
+        public void HideRating()
+        {
+            Rating = MaxRating = PreviousRating = null;
+            if (State == SolutionState.Final) State = SolutionState.Rated;
+            Comment = SolutionCommentUtils.WithoutCriterionScores(Comment);
+        }
 
         public string Question { get; set; }
         public string Answer { get; set; }
