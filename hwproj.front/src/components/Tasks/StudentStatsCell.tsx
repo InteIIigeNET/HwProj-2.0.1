@@ -36,7 +36,8 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
         + (props.isBestSolution ? "\n Первое решение с лучшей оценкой" : "")
         + `\n\n${Utils.pluralizeHelper(["Проверена", "Проверены", "Проверено"], ratedSolutionsCount)} ${ratedSolutionsCount} ${Utils.pluralizeHelper(["попытка", "попытки", "попыток"], ratedSolutionsCount)}`;
 
-    const result = review?.symbol ?? (cellState.lastRatedSolution === undefined
+    const reviewSymbol = review?.symbol === "?" ? "" : review?.symbol;
+    const result = reviewSymbol ?? (cellState.lastRatedSolution === undefined
         ? ""
         : <Stack direction="row" spacing={0.3} justifyContent={"center"} alignItems={"center"}>
             <Box component={"span"} sx={{fontVariantNumeric: "tabular-nums"}}>
@@ -74,6 +75,7 @@ const StudentStatsCell: FC<ITaskStudentCellProps & { borderLeftColor?: string }>
         <Tooltip arrow disableInteractive enterDelay={100}
                  title={<span style={{whiteSpace: 'pre-line'}}>{tooltipTitle}</span>}>
             <TableCell
+                aria-label={review?.label}
                 onClick={handleCellClick}
                 onAuxClick={handleCellAuxClick}
                 onMouseDown={e => {

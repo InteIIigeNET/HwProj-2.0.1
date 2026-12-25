@@ -40,7 +40,7 @@ public static class GradeVisibility
     {
         solution.Rating = null;
         solution.State = HiddenState(solution.State);
-        solution.LecturerComment = SolutionCommentUtils.WithoutCriterionScores(solution.LecturerComment, keepCriterionNames: true);
+        solution.LecturerComment = SolutionCommentUtils.WithoutCriterionScores(solution.LecturerComment);
     }
 
     public static void ApplyToDeadlines(IEnumerable<TaskDeadlineView> deadlines)

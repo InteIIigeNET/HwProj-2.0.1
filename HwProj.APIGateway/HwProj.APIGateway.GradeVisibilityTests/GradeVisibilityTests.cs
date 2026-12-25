@@ -125,11 +125,11 @@ public class GradeVisibilityTests
         Assert.That(document.RootElement.TryGetProperty("isRatingHidden", out _), Is.False);
         Assert.That(document.RootElement.TryGetProperty("requiresRevision", out _), Is.False);
         Assert.That(response.State, Is.EqualTo(expected));
-        Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок.\n\n| Критерий оценивания |\n| --- |\n| Код |"));
+        Assert.That(response.LecturerComment, Is.EqualTo("Исправьте обработку ошибок."));
     }
 
     [Test]
-    public void HiddenCriteriaKeepNamesOnlyAndPreserveComment()
+    public void HiddenRatingRemovesCriteriaTableAndPreservesFollowingComment()
     {
         var solution = new SolutionDto
         {
@@ -138,8 +138,18 @@ public class GradeVisibilityTests
                 "| Срок (сдано вовремя) | ✅ |\n| Доп. оценка | 1 |\n\nПроверьте пример 5."
         };
         GradeVisibility.HideRating(solution);
-        Assert.That(solution.LecturerComment, Is.EqualTo(
-            "| Критерий оценивания |\n| --- |\n| Задача 2 |\n| Дедлайн |\n| Срок |\n\nПроверьте пример 5."));
+        Assert.That(solution.LecturerComment, Is.EqualTo("Проверьте пример 5."));
+    }
+
+    [Test]
+    public void HiddenRatingWithoutTeacherCommentLeavesNoTable()
+    {
+        var solution = new SolutionDto
+        {
+            LecturerComment = "| Критерий оценивания | Баллы |\r\n| --- | --- |\r\n| Код | 7 / 10 |"
+        };
+        GradeVisibility.HideRating(solution);
+        Assert.That(solution.LecturerComment, Is.Empty);
     }
 
     private static StudentSolutionsTableDto[] Statistics(params StudentSolutionsTableTaskDto[] tasks) =>
@@ -187,6 +197,7 @@ public class GradeVisibilityTests
     [TestCase("student", false, false)]
     public async Task StudentSolutionPageHidesMaximumAlongWithScore(string viewer, bool hidden, bool hideRatings = true)
     {
+        const string comment = "Проверьте цикл.\n\n| Критерий оценивания | Баллы |\n| --- | --- |\n| Код | 0 / 10 |";
         var course = Course(hideRatings);
         var courses = new Mock<ICoursesServiceClient>();
         courses.Setup(c => c.GetCourseByTask(3)).ReturnsAsync(course);
@@ -196,7 +207,7 @@ public class GradeVisibilityTests
         solutions.Setup(s => s.GetCourseStatistics(1, viewer)).ReturnsAsync(() => Statistics(
             new StudentSolutionsTableTaskDto
             {
-                Id = 3, Solutions = { new SolutionDto { TaskId = 3, Rating = 0, State = SolutionState.Rated } }
+                Id = 3, Solutions = { new SolutionDto { TaskId = 3, Rating = 0, State = SolutionState.Rated, LecturerComment = comment } }
             }));
         var controller = new SolutionsController(solutions.Object, auth.Object, courses.Object)
             { ControllerContext = Viewer(viewer) };
@@ -205,6 +216,8 @@ public class GradeVisibilityTests
         var task = json.GetProperty("taskSolutions")[0].GetProperty("homeworkSolutions")[0].GetProperty("studentSolutions")[0];
         Assert.That(task.GetProperty("maxRating").GetRawText(), Is.EqualTo(hidden ? "null" : "10"));
         Assert.That(task.GetProperty("solutions")[0].GetProperty("rating").GetRawText(), Is.EqualTo(hidden ? "null" : "0"));
+        Assert.That(task.GetProperty("solutions")[0].GetProperty("lecturerComment").GetString(),
+            Is.EqualTo(hidden ? "Проверьте цикл." : comment));
     }
 
     [Test]

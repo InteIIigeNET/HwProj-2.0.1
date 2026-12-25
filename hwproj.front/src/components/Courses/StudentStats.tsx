@@ -32,6 +32,7 @@ import GroupIcon from '@mui/icons-material/Group';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import {BonusTag, BonusTip, DefaultTags, TestTag} from "../Common/HomeworkTags";
 import {UserInitialsAvatar} from "../Common/UserInitialsAvatar";
 import Lodash from "lodash"
@@ -268,24 +269,53 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
     const homeworksWithGroups = notTests.filter(h => h.groupId)
     const testsWithGroups = testHomeworks.filter(t => t.groupId != undefined)
 
-    const getMaxSum = (studentId: string, isTests: boolean = false) => {
-        const assigned = (h: HomeworkViewModel) => h.groupId == undefined ||
-            props.groups.find(g => g.id === h.groupId)?.studentsIds?.includes(studentId)
-        // Учитываем все варианты контрольной, даже если у студента ещё нет попыток.
-        if ((isTests ? tests : notTests).some(h => assigned(h) && h.tasks?.some(t => t.maxRating == null)))
-            return null
+    // Скрытие действует на всё задание. У преподавателя максимумы остаются числами.
+    const hiddenWorks = new Set(homeworks.filter(h => h.tasks!.some(task => task.maxRating == null)))
 
-        const works = isTests ? testHomeworks : notTests;
-        return works
-            .filter(h => (isTests || !h.tags!.includes(BonusTag)) && assigned(h))
+    const getSummary = (studentId: string, isTests = false) => {
+        const assigned = (h: HomeworkViewModel) => h.groupId == null ||
+            props.groups.find(g => g.id === h.groupId)?.studentsIds?.includes(studentId)
+        const works = (isTests ? tests : notTests).filter(assigned)
+        const open = works.filter(h => !hiddenWorks.has(h))
+        const partial = open.length > 0 && open.length < works.length
+
+        // Максимум по вариантам одной контрольной учитываем один раз.
+        const variants = isTests && hiddenWorks.size > 0
+            ? testGroups
+                .map(group => group.filter(h => assigned(h) && !hiddenWorks.has(h)))
+                .filter(group => group.length > 0)
+            : testGroups
+        const counted = isTests
+            ? variants.map(group => group[0]).filter(assigned)
+            : open.filter(h => !h.tags!.includes(BonusTag))
+        const maximum = works.length > 0 && open.length === 0 ? null : counted
             .flatMap(homework => homework.tasks)
             .reduce((sum, task) => {
                 return sum + (task!.tags!.includes(BonusTag) ? 0 : (task!.maxRating || 0));
             }, 0)
+        return {maximum, partial, open, variants}
     }
 
-    const homeworkMaximum = homeworksWithGroups.length === 0 ? getMaxSum("") : null
-    const testMaximum = testsWithGroups.length === 0 ? getMaxSum("", true) : null
+    const renderSummary = (sum: number, {maximum, partial}: ReturnType<typeof getSummary>, grouped: boolean) => {
+        if (maximum == null) return <Chip size="small" sx={{...sumChipSx, backgroundColor: "#eeeeee"}} label="Баллы скрыты"/>
+        if (maximum === 0 && !partial) return null
+
+        const chip = <Chip
+            size="small"
+            sx={{...sumChipSx, backgroundColor: maximum > 0 ? StudentStatsUtils.getRatingColor(sum, maximum) : "#eeeeee"}}
+            label={grouped && maximum > 0 ? `${sum} / ${maximum}` : sum}/>
+        if (!partial) return chip
+
+        return <Stack direction="row" spacing={0.5} alignItems="center" justifyContent="center">
+            {chip}
+            <Tooltip arrow title="В итоговой сумме учитываются только задания с открытыми баллами.">
+                <InfoOutlinedIcon tabIndex={0} titleAccess="Сумма по открытым заданиям" sx={{fontSize: 17, color: "text.secondary"}}/>
+            </Tooltip>
+        </Stack>
+    }
+
+    const homeworkMaximum = homeworksWithGroups.length === 0 ? getSummary("").maximum : null
+    const testMaximum = testsWithGroups.length === 0 ? getSummary("", true).maximum : null
     const hasHomeworks = notTests.length > 0
     const hasTests = testHomeworks.length > 0
     const showBestSolutions = isMentor && (hasHomeworks || hasTests)
@@ -482,7 +512,8 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                     </TableHead>
                     <TableBody>
                         {solutions && solutions.map((cm, index) => {
-                            const homeworksSum = notTests
+                            const homeworkSummary = getSummary(cm.id!)
+                            const homeworksSum = (isMentor ? notTests : homeworkSummary.open)
                                 .flatMap(homework =>
                                     solutions
                                         .find(s => s.id === cm.id)?.homeworks!
@@ -490,9 +521,9 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                                         .flatMap(t => StudentStatsUtils.calculateLastRatedSolution(t.solutions || [])?.rating || 0) || 0
                                 )
                                 .reduce((sum, rating) => sum + rating, 0)
-                            const studentHomeworksMaxSum = getMaxSum(cm.id!, false)
 
-                            const testsSum = testGroups
+                            const testSummary = getSummary(cm.id!, true)
+                            const testsSum = testSummary.variants
                                 .map(group => {
                                     const testRatings = group
                                         .map(homework =>
@@ -508,8 +539,6 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                                 })
                                 .flat()
                                 .reduce((sum, rating) => sum + rating, 0)
-
-                            const studentTestsMaxSum = getMaxSum(cm.id!, true)
 
                             const bestSolutionsCount = bestTaskSolutions.values()
                                 .filter(x => x === cm.id)
@@ -563,26 +592,10 @@ const StudentStats: React.FC<IStudentStatsProps> = (props) => {
                                         </Stack>
                                     </TableCell>
                                     {hasHomeworks && <TableCell align="center" sx={summaryCellSx}>
-                                        {(studentHomeworksMaxSum == null || studentHomeworksMaxSum > 0) && <Chip
-                                            size={"small"}
-                                            sx={{
-                                                ...sumChipSx,
-                                                backgroundColor: studentHomeworksMaxSum == null ? "#eeeeee" : StudentStatsUtils.getRatingColor(homeworksSum, studentHomeworksMaxSum),
-                                            }}
-                                            label={studentHomeworksMaxSum == null ? "Баллы скрыты" : homeworksWithGroups.length > 0
-                                                ? `${homeworksSum} / ${studentHomeworksMaxSum}`
-                                                : homeworksSum}/>}
+                                        {renderSummary(homeworksSum, homeworkSummary, homeworksWithGroups.length > 0)}
                                     </TableCell>}
                                     {hasTests && <TableCell align="center" sx={summaryCellSx}>
-                                        {(studentTestsMaxSum == null || studentTestsMaxSum > 0) && <Chip
-                                            size={"small"}
-                                            sx={{
-                                                ...sumChipSx,
-                                                backgroundColor: studentTestsMaxSum == null ? "#eeeeee" : StudentStatsUtils.getRatingColor(testsSum, studentTestsMaxSum),
-                                            }}
-                                            label={studentTestsMaxSum == null ? "Баллы скрыты" : testsWithGroups.length > 0
-                                                ? `${testsSum} / ${studentTestsMaxSum}`
-                                                : testsSum}/>}
+                                        {renderSummary(testsSum, testSummary, testsWithGroups.length > 0)}
                                     </TableCell>}
                                     {showBestSolutions && <TableCell align="center" sx={summaryCellSx}>
                                         {bestSolutionsCount > 0 && <Typography
